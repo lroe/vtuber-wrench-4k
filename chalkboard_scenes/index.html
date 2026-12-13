@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chalkboard Scenes — Stop Swinging a Wrench in the Dark</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d0914; color: #f4ead6;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: grid; grid-template-columns: 310px 1fr; height: 100vh; overflow: hidden;
+  }
+  aside {
+    background: #140e1e; border-right: 1px solid #3d2b1f;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .brand {
+    padding: 16px; border-bottom: 1px solid #3d2b1f;
+    background: linear-gradient(180deg, #22162e, #140e1e);
+  }
+  .brand h1 { font-family: Georgia, serif; font-size: 15px; color: #ffd166; letter-spacing: 0.06em; }
+  .brand p { font-size: 11px; color: #9c8ca8; margin-top: 4px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px;
+    border-bottom: 1px solid #2b1f38; background: #100b18;
+  }
+  button {
+    background: #281b14; color: #ffe29a; border: 1px solid #cfa042;
+    padding: 6px 10px; font-size: 11px; border-radius: 4px; cursor: pointer;
+    font-weight: 600; letter-spacing: 0.04em;
+  }
+  button:hover { background: #3b271c; }
+  button.active { background: #0e4a63; border-color: #22e6ff; color: #7bf0ff; }
+  #beatList {
+    overflow-y: auto; flex: 1; padding: 6px;
+  }
+  .beat-item {
+    display: flex; gap: 8px; align-items: baseline; padding: 8px 10px;
+    border-radius: 5px; cursor: pointer; font-size: 12px;
+    border: 1px solid transparent; margin-bottom: 3px;
+  }
+  .beat-item:hover { background: #1d142b; }
+  .beat-item.selected { background: #231833; border-color: #cfa042; }
+  .beat-id { font-family: 'Courier New', monospace; font-weight: 700; color: #22e6ff; min-width: 32px; }
+  .beat-ts { font-family: 'Courier New', monospace; font-size: 11px; color: #9c8ca8; min-width: 34px; }
+  .beat-lbl { color: #ead7b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  main {
+    display: flex; flex-direction: column; padding: 18px 24px; gap: 14px;
+    align-items: center; justify-content: center; overflow: hidden;
+  }
+  .stage-wrap {
+    width: 100%; max-width: 1120px; aspect-ratio: 16 / 9;
+    background: #09060e; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.85);
+    border: 1px solid #2b2038;
+  }
+  iframe { width: 100%; height: 100%; border: none; display: block; }
+  .meta-bar {
+    width: 100%; max-width: 1120px; display: flex; justify-content: space-between;
+    align-items: center; gap: 16px; padding: 10px 14px;
+    background: #140e1e; border: 1px solid #352647; border-radius: 6px;
+  }
+  .cue { font-family: Georgia, serif; font-size: 13px; color: #f4ead6; line-height: 1.4; }
+  .cue strong { color: #ffd166; font-family: 'Courier New', monospace; margin-right: 6px; }
+  .open-link {
+    color: #22e6ff; font-family: 'Courier New', monospace; font-size: 12px;
+    text-decoration: none; white-space: nowrap; border: 1px solid #22e6ff;
+    padding: 5px 10px; border-radius: 4px;
+  }
+  .open-link:hover { background: rgba(34,230,255,0.12); }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <h1>STOP SWINGING A WRENCH IN THE DARK</h1>
+    <p>42 Standalone Chalkboard Scenes (16:9)</p>
+  </div>
+  <div class="controls">
+    <button id="btnPrev">Prev</button>
+    <button id="btnNext">Next</button>
+    <button id="btnRestart">Replay</button>
+    <button id="btnAuto">Auto-Play: OFF</button>
+    <button id="btnFrame">Frame: OFF</button>
+  </div>
+  <div id="beatList"></div>
+</aside>
+<main>
+  <div class="stage-wrap">
+    <iframe id="viewer" src="B01.html"></iframe>
+  </div>
+  <div class="meta-bar">
+    <div class="cue" id="cueText"></div>
+    <a class="open-link" id="openDirect" href="B01.html" target="_blank">Open B01.html</a>
+  </div>
+</main>
+<script>
+const BEATS = [{"id": "B01", "ts": "0:00", "cue": "Look closely at a single human cell and it seems like a soap bubble, just drifting there in the dark.", "dur": 7, "text": "HUMAN CELL"}, {"id": "B02", "ts": "0:07", "cue": "Inside, though, about twenty thousand genes are pulling a frantic night shift, patching torn DNA and hauling out the trash...", "dur": 9, "text": "20,000 GENES"}, {"id": "B03", "ts": "0:16", "cue": "For almost all of human history, getting old was treated like the weather. A slow drift you could bundle up against with vegetables and jogging...", "dur": 9, "text": "THE SLOW DRIFT"}, {"id": "B04", "ts": "0:25", "cue": "Every year past thirty, the notes telling your cells which genes to read start to smudge, and the repair crew starts showing up late.", "dur": 9, "text": "SMUDGED NOTES"}, {"id": "B05", "ts": "0:34", "cue": "From up here in orbit, watching humans try to cure aging used to look like fixing a starship computer by whacking random wires with a wrench...", "dur": 16, "text": "TRIAL & ERROR"}, {"id": "B06", "ts": "0:50", "cue": "If you want to tune up an aging cell without breaking it, you have to read the whole instruction manual first.", "dur": 7, "text": "DNA MANUAL"}, {"id": "B07", "ts": "0:57", "cue": "Trouble is, only two percent of human DNA actually spells out the parts your body is built from.", "dur": 6, "text": "2% CODING GENES"}, {"id": "B08", "ts": "1:03", "cue": "The other ninety-eight percent is a giant network of dimmer switches and timers, deciding when those parts turn on, how loud they run...", "dur": 11, "text": "98% DIMMER SWITCHES"}, {"id": "B09", "ts": "1:14", "cue": "In March twenty twenty-six, researchers at the Arc Institute and NVIDIA published an AI system called Evo Two, in the journal Nature.", "dur": 9, "text": "EVO 2 \u2022 MARCH 2026"}, {"id": "B10", "ts": "1:23", "cue": "Picture an AI that read the genetic instruction manuals of more than a hundred and twenty-eight thousand species... Over nine trillion letters of DNA.", "dur": 12, "text": "9 TRILLION LETTERS"}, {"id": "B11", "ts": "1:35", "cue": "And it can take in a million of those letters in one unbroken gulp.", "dur": 6, "text": "1M LETTER CONTEXT"}, {"id": "B12", "ts": "1:41", "cue": "Often it's a dimmer switch hundreds of thousands of letters away that gets jammed, starving a healthy gene of power.", "dur": 9, "text": "JAMMED SWITCH"}, {"id": "B13", "ts": "1:50", "cue": "Older biology AIs were stuck reading the mystery novel through a drinking straw. Evo Two gets the whole chapter on one page...", "dur": 12, "text": "STRAW VIEW / WHOLE CHAPTER"}, {"id": "B14", "ts": "2:02", "cue": "Shown a single changed letter in the B-R-C-A-one breast cancer gene, Evo Two could tell whether it was harmless or dangerous with better than ninety percent accuracy...", "dur": 14, "text": "BRCA1: >90% ACCURATE"}, {"id": "B15", "ts": "2:16", "cue": "And when the scientists asked it to write DNA instead of just reading it, it drafted complete genetic blueprints for tiny viruses that hunt bacteria.", "dur": 13, "text": "DESIGNED FROM SCRATCH"}, {"id": "B16", "ts": "2:29", "cue": "A beating heart cell and a liver cell carry the exact same instruction book, yet they do completely different jobs and wear out at completely different speeds.", "dur": 13, "text": "SAME BOOK, DIFFERENT JOBS"}, {"id": "B17", "ts": "2:42", "cue": "So they built a virtual one. Think of it as a flight simulator for human biology. In August twenty twenty-six, the Arc Institute published a model called State...", "dur": 12, "text": "STATE \u2022 VIRTUAL CELL"}, {"id": "B18", "ts": "2:54", "cue": "Instead of guessing what a new medicine or gene tweak will do inside a real person, scientists can try it on a virtual cell first...", "dur": 13, "text": "TEST IN SILICO"}, {"id": "B19", "ts": "3:07", "cue": "First, it studied snapshots of roughly a hundred and sixty-seven million real human cells... Then it went through more than a hundred million lab experiments...", "dur": 15, "text": "167M CELLS \u2022 100M TESTS"}, {"id": "B20", "ts": "3:22", "cue": "In head-to-head tests, State told real biological reactions apart from messy lab noise thirty to fifty percent better than earlier tools.", "dur": 11, "text": "SIGNAL VS. NOISE (+50%)"}, {"id": "B21", "ts": "3:33", "cue": "So instead of running ten thousand slow, expensive petri-dish experiments... researchers can run those ten thousand tests on a screen over lunch...", "dur": 13, "text": "10,000 TESTS OVER LUNCH"}, {"id": "B22", "ts": "3:46", "cue": "Which is good news for laboratory mice, who have spent the last hundred years swallowing mystery chemicals...", "dur": 10, "text": "MICE: RELIEVED"}, {"id": "B23", "ts": "3:56", "cue": "Of course, a flight simulator is only trustworthy if it was trained on real flights. Not plastic toys on a desk.", "dur": 10, "text": "TOY DISH VS. REAL ORGAN"}, {"id": "B24", "ts": "4:06", "cue": "Cells grown in a flat plastic dish forget how to act like part of an organ. No blood pulsing past, no immune cells patrolling...", "dur": 11, "text": "LIVING NEIGHBORHOOD"}, {"id": "B25", "ts": "4:17", "cue": "So in October twenty twenty-six, a company called Perturb A-I teamed up with OpenAI to move gene testing out of the dish and into living organs.", "dur": 11, "text": "PERTURB-AI \u2022 OCT 2026"}, {"id": "B26", "ts": "4:28", "cue": "Using gene-editing tools inside living tissue, they switched off one gene at a time across eight million brain cells.", "dur": 12, "text": "8 MILLION BRAIN CELLS"}, {"id": "B27", "ts": "4:40", "cue": "The nightmare was reading the mountain of messy spreadsheets afterward... So they set thousands of OpenAI reasoning models loose together...", "dur": 16, "text": "32-MINUTE SWARM"}, {"id": "B28", "ts": "4:56", "cue": "They worked out why two closely related genes, T-S-C one and T-S-C two, push brain growth signals in opposite directions...", "dur": 24, "text": "TSC1 / TSC2 \u2022 CHOLESTEROL"}, {"id": "B29", "ts": "5:20", "cue": "Now put the three pieces together. An AI that reads the DNA manual. A virtual cell to test things on. A map of real living organs.", "dur": 11, "text": "READ \u2022 SIMULATE \u2022 MAP"}, {"id": "B30", "ts": "5:31", "cue": "That sets up the big question in aging. Can you rewind the tape without erasing the song?", "dur": 10, "text": "REWIND WITHOUT ERASING?"}, {"id": "B31", "ts": "5:41", "cue": "For nearly twenty years, scientists have known about four genetic switches, the Yamanaka factors, that work like a factory-reset button.", "dur": 18, "text": "FACTORY RESET RISK"}, {"id": "B32", "ts": "5:59", "cue": "In August twenty twenty-five, OpenAI and Retro Biosciences used a specialized protein model, G-P-T four-b micro, to redesign two of those switches.", "dur": 21, "text": "RETRO-SOX & RETRO-KLF"}, {"id": "B33", "ts": "6:20", "cue": "Meanwhile, a second team found a way to rewind the tape without erasing the song at all. In January twenty twenty-six, scientists at U-C-S-F and Junevity...", "dur": 22, "text": "IDENTITY PRESERVED"}, {"id": "B34", "ts": "6:42", "cue": "And this has started to leave the petri dish. In November twenty twenty-six, a therapy called E-R one hundred, from Life Biosciences, got FDA clearance...", "dur": 16, "text": "ER-100 \u2022 HUMAN TRIALS"}, {"id": "B35", "ts": "6:58", "cue": "So why does everybody keep throwing around twenty thirty-one? Futurist Ray Kurzweil predicts... longevity escape velocity.", "dur": 27, "text": "ESCAPE VELOCITY: 2029\u20132032"}, {"id": "B36", "ts": "7:25", "cue": "Other veteran aging researchers, like Aubrey de Grey, give it a fifty-fifty shot of happening closer to the mid-to-late twenty thirties.", "dur": 9, "text": "2031 VS. LATE 2030S"}, {"id": "B37", "ts": "7:34", "cue": "To judge who's closer, you have to keep two finish lines apart. One is fixing an old cell on a computer screen. The other is safely delivering that fix...", "dur": 12, "text": "SCREEN / TRILLIONS OF CELLS"}, {"id": "B38", "ts": "7:46", "cue": "Even if an AI finds the perfect youth switch in thirty-two minutes, the human body doesn't move at AI speed.", "dur": 17, "text": "HUMAN BODY SPEED"}, {"id": "B39", "ts": "8:03", "cue": "So. Figuring out how to stop cells from aging in a lab by twenty thirty-one looks doable. A bottle of immortality gummies sitting next to the cough drops...?", "dur": 19, "text": "2031 PHARMACY? NOPE."}, {"id": "B40", "ts": "8:22", "cue": "For billions of years, evolution only cared about keeping bodies patched together long enough to pass on their genes. Once the kids were grown, the warranty ran out...", "dur": 14, "text": "WARRANTY EXPIRED"}, {"id": "B41", "ts": "8:36", "cue": "Now, for the first time in Earth's history, intelligence has built working mirrors of the DNA code, the living cell, and the whole organ.", "dur": 11, "text": "READ \u2022 SIMULATE \u2022 ENGINEER"}, {"id": "B42", "ts": "8:47", "cue": "Aging used to be a curse you waited out. Now it's an engineering problem, with parts you can read, simulate, and test. Whether escape velocity arrives in twenty thirty-one or twenty thirty-eight, humans are finally done swinging a wrench in the dark.", "dur": 20, "text": "OUT OF THE DARK"}];
+let curIdx = 0;
+let autoPlay = false;
+let framed = false;
+let autoTimer = null;
+
+const listEl = document.getElementById('beatList');
+const viewer = document.getElementById('viewer');
+const cueEl = document.getElementById('cueText');
+const openDirect = document.getElementById('openDirect');
+const btnAuto = document.getElementById('btnAuto');
+const btnFrame = document.getElementById('btnFrame');
+
+BEATS.forEach((b, idx) => {
+  const div = document.createElement('div');
+  div.className = 'beat-item';
+  div.innerHTML = `<span class="beat-id">${b.id}</span><span class="beat-ts">${b.ts}</span><span class="beat-lbl">${b.text}</span>`;
+  div.onclick = () => loadBeat(idx);
+  listEl.appendChild(div);
+});
+
+function loadBeat(idx) {
+  curIdx = (idx + BEATS.length) % BEATS.length;
+  const b = BEATS[curIdx];
+  const url = `${b.id}.html` + (framed ? '?frame=1' : '');
+  viewer.src = url;
+  openDirect.href = url;
+  openDirect.textContent = `Open ${b.id}.html`;
+  cueEl.innerHTML = `<strong>${b.id} (${b.ts})</strong> "${b.cue}"`;
+  document.querySelectorAll('.beat-item').forEach((el, i) => {
+    el.classList.toggle('selected', i === curIdx);
+    if (i === curIdx) el.scrollIntoView({ block: 'nearest' });
+  });
+  clearTimeout(autoTimer);
+  if (autoPlay) {
+    autoTimer = setTimeout(() => loadBeat(curIdx + 1), b.dur * 1000);
+  }
+}
+
+document.getElementById('btnPrev').onclick = () => loadBeat(curIdx - 1);
+document.getElementById('btnNext').onclick = () => loadBeat(curIdx + 1);
+document.getElementById('btnRestart').onclick = () => loadBeat(curIdx);
+btnAuto.onclick = () => {
+  autoPlay = !autoPlay;
+  btnAuto.textContent = `Auto-Play: ${autoPlay ? 'ON' : 'OFF'}`;
+  btnAuto.classList.toggle('active', autoPlay);
+  loadBeat(curIdx);
+};
+btnFrame.onclick = () => {
+  framed = !framed;
+  btnFrame.textContent = `Frame: ${framed ? 'ON' : 'OFF'}`;
+  btnFrame.classList.toggle('active', framed);
+  loadBeat(curIdx);
+};
+
+loadBeat(0);
+</script>
+</body>
+</html>

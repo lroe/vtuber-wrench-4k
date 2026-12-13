@@ -1,0 +1,397 @@
+/* ==========================================================================
+   VTuber explainer — local preview chrome
+   The room, avatar and projector are the exported alien-room mockup.
+   Everything here is presentation/controls only; it never ships in a render.
+   ========================================================================== */
+
+#hud { display: none !important; }
+#projector-video, #projector-standby { display: none !important; }
+
+#projector-layer {
+  background: #05040f;
+}
+
+#projector-layer .scene-frame {
+  position: absolute;
+  inset: 0;
+  width: 200%;
+  height: 200%;
+  border: 0;
+  z-index: 2;
+  display: block;
+  background: #05040f;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+  transition: none;
+}
+
+#projector-layer .scene-frame.active { opacity: 1; }
+
+#projector-layer .projector-glass {
+  z-index: 3 !important;
+  opacity: 0.35;
+}
+
+#avatar-layer {
+  transition: none;
+}
+
+body.avatar-hidden #avatar-layer {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+/* Keep the exported crop centered and letterboxed on any window shape. */
+body.exported #camera-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+body.exported #viewport {
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- top tag */
+#preview-badge {
+  position: fixed;
+  top: 16px;
+  left: 18px;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border: 1px solid rgba(236, 183, 107, 0.35);
+  border-radius: 4px;
+  background: rgba(10, 7, 20, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  color: #d9d2f2;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+#preview-badge .dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #6ff890;
+  box-shadow: 0 0 8px rgba(111, 248, 144, 0.9);
+}
+#preview-badge .muted { color: #8e7fb1; }
+
+body.ui-hidden #preview-badge {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* ------------------------------------------------------------------ bar */
+#preview-ui {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 2000;
+  padding: 30px 22px 16px;
+  background: linear-gradient(0deg,
+    rgba(6, 4, 14, 0.96) 0%,
+    rgba(6, 4, 14, 0.82) 55%,
+    rgba(6, 4, 14, 0) 100%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #e7ddf7;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+  user-select: none;
+}
+body.ui-hidden #preview-ui {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+
+#preview-ui .row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+#preview-ui .row + .row { margin-top: 11px; }
+
+#preview-ui button {
+  background: #221a3f;
+  border: 1px solid #4b3a70;
+  color: #f0e8ff;
+  font-family: inherit;
+  font-size: 12px;
+  border-radius: 4px;
+  height: 30px;
+  min-width: 34px;
+  padding: 0 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+#preview-ui button:hover {
+  background: #32264f;
+  border-color: #ecb76b;
+  color: #ffe29a;
+}
+#preview-ui button:focus-visible {
+  outline: 1px solid #6ff890;
+  outline-offset: 2px;
+}
+#preview-ui #pp {
+  width: 40px;
+  height: 34px;
+  font-size: 14px;
+  background: rgba(236, 183, 107, 0.12);
+  border-color: rgba(236, 183, 107, 0.65);
+  color: #ffe29a;
+}
+#preview-ui #time {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #cfc3e6;
+  font-variant-numeric: tabular-nums;
+  min-width: 112px;
+  text-align: right;
+}
+#preview-ui .spacer { flex: 1; }
+
+/* scrub */
+#scrub {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  cursor: pointer;
+  touch-action: none;
+}
+#scrub-track, #scrub-buffer, #scrub-fill {
+  position: absolute;
+  top: 9px;
+  height: 2px;
+  left: 0;
+  pointer-events: none;
+}
+#scrub-track { right: 0; background: #372a52; }
+#scrub-buffer { width: 0; background: #5b497c; }
+#scrub-fill {
+  width: 0;
+  background: linear-gradient(90deg, #22e6ff, #6ff890);
+  box-shadow: 0 0 8px rgba(34, 230, 255, 0.5);
+}
+#scrub-knob {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: #f7eed9;
+  border: 2px solid #22e6ff;
+  box-shadow: 0 0 10px rgba(34, 230, 255, 0.6);
+  pointer-events: none;
+  transform: scale(0.85);
+  transition: transform 0.12s ease;
+}
+#scrub:hover #scrub-knob { transform: scale(1); }
+#scrub .tick {
+  position: absolute;
+  top: 15px;
+  width: 1px;
+  height: 3px;
+  background: rgba(146, 126, 177, 0.55);
+  pointer-events: none;
+}
+
+#beat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(34, 230, 255, 0.45);
+  background: rgba(10, 38, 52, 0.55);
+  color: #7bf0ff;
+  border-radius: 3px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+#beat-chip .id { color: #6ff890; font-weight: 700; }
+#beat-title {
+  color: #ffe29a;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+#beat-cue {
+  flex: 1;
+  min-width: 0;
+  color: #a99bc4;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#lens-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #4b3a70;
+  border-radius: 3px;
+  color: #cbbde4;
+  background: rgba(28, 20, 48, 0.6);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#lens-chip .led {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: #ecb76b;
+}
+#lens-chip[data-lens="focus"] { border-color: rgba(34,230,255,0.45); color: #7bf0ff; }
+#lens-chip[data-lens="focus"] .led { background: #22e6ff; box-shadow: 0 0 6px rgba(34,230,255,.8); }
+#lens-chip[data-lens="avatar"] { border-color: rgba(111,248,144,0.4); color: #6ff890; }
+#lens-chip[data-lens="avatar"] .led { background: #6ff890; box-shadow: 0 0 6px rgba(111,248,144,.8); }
+#lens-chip[data-lens="close"] { border-color: rgba(236,183,107,0.5); color: #ffd166; }
+#lens-chip[data-lens="close"] .led { background: #ffd166; box-shadow: 0 0 6px rgba(255,209,102,.8); }
+
+/* --------------------------------------------------------------- start */
+#start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding: 32px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(52, 36, 84, 0.55) 0%, rgba(5, 4, 12, 0.9) 62%, rgba(4, 3, 10, 0.96) 100%);
+  transition: opacity 0.55s ease, visibility 0.55s ease;
+}
+body.started #start-screen {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#start-screen .kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  color: #6ff890;
+  text-transform: uppercase;
+}
+#start-screen h1 {
+  margin: 0;
+  max-width: 1000px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(30px, 4.4vw, 66px);
+  line-height: 1.08;
+  letter-spacing: 0.015em;
+  color: #ffd166;
+  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.65);
+}
+#start-screen h1 span { color: #f7eed9; }
+#start-screen .sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: #b9a8d6;
+  text-transform: uppercase;
+}
+#play-btn {
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  border: 2px solid #ecb76b;
+  background: rgba(40, 32, 77, 0.85);
+  color: #ffe29a;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  padding-left: 5px;
+  box-shadow: 0 0 0 8px rgba(236, 183, 107, 0.08), 0 12px 40px rgba(0, 0, 0, 0.55);
+  transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+#play-btn:hover {
+  transform: scale(1.05);
+  background: rgba(64, 48, 112, 0.95);
+  box-shadow: 0 0 0 10px rgba(236, 183, 107, 0.1), 0 14px 46px rgba(0, 0, 0, 0.65);
+}
+#start-screen .hint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #74658f;
+}
+#start-screen .hint b { color: #a99bc4; font-weight: 600; }
+
+/* --------------------------------------------------------------- end */
+#end-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: rgba(5, 4, 12, 0.72);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0.5s ease;
+  text-align: center;
+  padding: 24px;
+}
+body.ended #end-screen { opacity: 1; visibility: visible; }
+#end-screen .end-kicker {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  color: #6ff890;
+  text-transform: uppercase;
+}
+#end-screen h2 {
+  margin: 0;
+  font-family: Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(24px, 3.2vw, 42px);
+  color: #f7eed9;
+}
+#end-screen button {
+  margin-top: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: #ffe29a;
+  background: rgba(40, 32, 77, 0.9);
+  border: 1px solid #ecb76b;
+  border-radius: 4px;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+#end-screen button:hover { background: #3d3073; }
+
+body.no-hud #preview-ui,
+body.no-hud #preview-badge { display: none !important; }
+
+/* 4K render mode: give the projector iframe a 1920x1080 internal surface
+   so the focused screen is 1:1 at a 3840x2160 viewport. */
+body.render-4k .scene-frame {
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+}
+
+body.render-4k .projector-glass,
+body.render-4k #focus-vignette { display: none; }

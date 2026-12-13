@@ -1,0 +1,2429 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stop Swinging a Wrench in the Dark — VTuber preview</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23140e1e'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ecb76b' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%236ff890'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --left-wing-width: 1280px;
+      --core-width: 1280px;
+      --right-wing-width: 1280px;
+      --room-height: 720px;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #080612;
+      color: #d9d2f2;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+    }
+
+    #viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow-x: auto;
+      overflow-y: hidden;
+      display: flex;
+      align-items: center;
+      background: #080612;
+      cursor: grab;
+      scrollbar-width: thin;
+      scrollbar-color: #593d70 #141029;
+    }
+
+    #viewport.dragging { cursor: grabbing; }
+    body.projector-focus #viewport {
+      overflow: hidden;
+      cursor: default;
+    }
+
+    /* Only set once the focus camera has fully arrived. */
+    body.focus-complete #avatar-layer {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #stage-bounds {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    #stage-scaler {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: var(--room-height);
+      width: calc(var(--left-wing-width) + var(--core-width) + var(--right-wing-width));
+      transform-origin: top left;
+      transition: transform 0.9s cubic-bezier(0.37, 0, 0.18, 1);
+      will-change: transform;
+    }
+
+    #stage-scaler.no-transition {
+      transition: none;
+    }
+
+    #world {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      background: #231e47;
+      overflow: hidden;
+      image-rendering: pixelated;
+    }
+
+    .room-wing {
+      position: relative;
+      height: 100%;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+
+    #left-wing { width: var(--left-wing-width); }
+    #core-room {
+      position: relative;
+      width: var(--core-width);
+      height: var(--room-height);
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    #right-wing { width: var(--right-wing-width); }
+
+    .room-item {
+      position: absolute;
+      image-rendering: pixelated;
+    }
+
+    .room-item canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .interactive {
+      cursor: pointer;
+      transition: filter 0.14s ease;
+    }
+    .interactive:hover {
+      filter: brightness(1.13) drop-shadow(0 0 6px rgba(111, 248, 144, 0.38));
+    }
+
+    #pixel-mug {
+      cursor: ew-resize;
+    }
+    #pixel-mug.cup-dragging {
+      filter: brightness(1.18) drop-shadow(0 0 8px rgba(236, 183, 107, 0.55));
+    }
+
+    body.show-debug .room-item {
+      outline: 1px dashed rgba(111, 248, 144, 0.65);
+    }
+    body.show-debug .room-item::after {
+      content: attr(id);
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      font-size: 9px;
+      line-height: 1;
+      padding: 2px 4px;
+      background: rgba(10, 8, 22, 0.9);
+      color: #6ff890;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 999;
+    }
+
+    /* =====================================================================
+       16:9 PROJECTOR LAYER (Right Window Screen)
+       ===================================================================== */
+    #projector-layer {
+      position: absolute;
+      left: 504px;
+      top: 106px;
+      width: 640px;
+      height: 360px;
+      z-index: 4;
+      display: none;
+      background: #070614;
+      overflow: hidden;
+      pointer-events: auto;
+    }
+
+    #projector-layer.visible {
+      display: block;
+    }
+
+    #projector-layer.drag-over::after {
+      content: "DROP VIDEO TO PLAY";
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(24, 19, 48, 0.86);
+      border: 2px dashed #6ff890;
+      color: #e4dcfb;
+      font-size: 14px;
+      letter-spacing: 0.12em;
+      z-index: 4;
+    }
+
+    #projector-video {
+      position: relative;
+      z-index: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #05040f;
+      display: block;
+    }
+
+    .projector-glass {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        repeating-linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.022) 0 1px,
+          transparent 1px 4px
+        ),
+        linear-gradient(
+          180deg,
+          rgba(16, 14, 38, 0.10),
+          rgba(2, 3, 10, 0.04) 55%,
+          rgba(2, 3, 10, 0.22)
+        );
+      box-shadow: inset 0 0 48px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    #projector-standby {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 16px;
+      text-align: center;
+      background:
+        repeating-linear-gradient(
+          to bottom,
+          rgba(111, 248, 144, 0.04) 0px,
+          rgba(111, 248, 144, 0.04) 2px,
+          transparent 2px,
+          transparent 6px
+        ),
+        radial-gradient(circle at center, #1c163d 0%, #09081a 82%);
+      color: #d9d2f2;
+      z-index: 2;
+    }
+
+    #projector-standby.hidden {
+      display: none;
+    }
+
+    .proj-badge {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: #6ff890;
+      border: 1px solid rgba(111, 248, 144, 0.45);
+      background: rgba(35, 84, 55, 0.25);
+      padding: 4px 10px;
+    }
+
+    .proj-hint {
+      font-size: 12px;
+      color: #b4a7d6;
+    }
+
+    #proj-load-btn {
+      cursor: pointer;
+      border: 1px solid #ecb76b;
+      background: #28204d;
+      color: #f6ead4;
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    #proj-load-btn:hover {
+      background: #3d3073;
+      border-color: #6ff890;
+    }
+
+    .proj-key {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: #7d6fa3;
+    }
+
+    /* Focus mode subtle vignette */
+    #focus-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(
+        118% 108% at 50% 50%,
+        transparent 58%,
+        rgba(5, 4, 14, 0.58) 100%
+      );
+      transition: none;
+    }
+    body.projector-focus #focus-vignette {
+      opacity: 1;
+    }
+
+    /* Floating Camera & Builder HUD */
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      max-width: calc(100vw - 24px);
+      padding: 6px 12px;
+      background: rgba(14, 11, 30, 0.92);
+      border: 1px solid #593d70;
+      border-radius: 6px;
+      backdrop-filter: blur(6px);
+      font-size: 11px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.55);
+      white-space: nowrap;
+    }
+
+    #hud button {
+      background: #28204d;
+      color: #e4dcfb;
+      border: 1px solid #593d70;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #hud button:hover {
+      background: #3d3073;
+      border-color: #ecb76b;
+    }
+    #hud button.active {
+      background: #235437;
+      border-color: #6ff890;
+      color: #6ff890;
+    }
+    #hud .sep {
+      width: 1px;
+      height: 16px;
+      background: #3d3066;
+    }
+    #hud .coords {
+      color: #ecb76b;
+      min-width: 82px;
+      text-align: center;
+    }
+
+    .hud-led {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border: 1px solid #593d70;
+      background: #1b1536;
+      border-radius: 1px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+    .hud-led.on {
+      background: #6ff890;
+      border-color: #6ff890;
+      box-shadow: 0 0 6px rgba(111, 248, 144, 0.75);
+    }
+
+    .cup-control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #d9d2f2;
+    }
+    .cup-control label {
+      color: #ecb76b;
+    }
+    #cup-slider {
+      width: 96px;
+      accent-color: #ecb76b;
+      cursor: pointer;
+    }
+    #cup-coords {
+      color: #6ff890;
+      min-width: 52px;
+      text-align: right;
+    }
+
+
+    /* =====================================================================
+       MOCKUP STAGE — shared by the editor and the exported mockup
+       ===================================================================== */
+    #app {
+      position: relative;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #07050f;
+    }
+
+    #main {
+      flex: 1 1 auto;
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    #stage-wrap {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      min-height: 0;
+      padding: 12px;
+    }
+
+    #camera-shell {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    #viewport {
+      position: relative;
+      flex: none;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      display: block;
+      background: #05040f;
+      cursor: grab;
+      touch-action: none;
+      box-shadow:
+        0 0 0 1px #3a2c60,
+        0 26px 70px rgba(0, 0, 0, 0.62);
+    }
+
+    #viewport.dragging,
+    #viewport.panning {
+      cursor: grabbing;
+    }
+
+    /* The camera viewport is always 16:9 and exactly the crop that gets exported */
+    #stage-bounds {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      flex: none;
+    }
+
+    #stage-scaler {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 3840px;
+      height: 720px;
+      transform-origin: 0 0;
+      transition: none !important;
+      will-change: transform;
+    }
+
+    #world {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Development placeholders from the source room should never appear
+       in a final mockup. */
+    #left-wing-zone-hint,
+    #right-wing-zone-hint {
+      display: none !important;
+    }
+
+    #avatar-layer {
+      position: absolute;
+      z-index: 7;
+      pointer-events: auto;
+      cursor: move;
+      touch-action: none;
+    }
+
+    #avatar-layer > svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    /* The stationary, exported shot */
+    body.exported {
+      background: #000;
+      overflow: hidden;
+      cursor: default;
+    }
+
+    body.exported #app {
+      height: 100vh;
+      height: 100dvh;
+      background: #000;
+    }
+
+    body.exported #stage-wrap {
+      padding: 0;
+      gap: 0;
+      background: #000;
+      align-items: center;
+      justify-content: center;
+    }
+
+    body.exported #camera-shell {
+      width: 100%;
+      height: 100%;
+    }
+
+    body.exported #viewport {
+      box-shadow: none;
+      cursor: default;
+    }
+
+    body.exported #avatar-layer {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    /* The exported shot is not interactive. */
+    body.exported .interactive,
+    body.exported #pixel-mug {
+      cursor: default !important;
+    }
+
+    body.exported .interactive:hover {
+      filter: none !important;
+    }
+
+  </style>
+  
+<script data-mockup-config="">window.MOCKUP_CONFIG = {"version":2,"camera":{"zoom":1.155,"cx":1934.7,"cy":311.7},"avatar":{"x":1630,"bottom":647,"height":388,"layer":"front"},"cupX":1348};
+window.MOCKUP_EXPORTED_AT = "2026-12-12T12:24:57.013Z";</script>  <link rel="stylesheet" href="css/preview.css">
+</head>
+<body class="exported">
+
+  <div id="focus-vignette"></div>
+
+  <div id="hud">
+    <button type="button" id="btn-projector" title="Deploy / retract the 16:9 projector (P)">
+      <span class="hud-led" id="proj-led"></span>Projector (P)
+    </button>
+    <button type="button" id="btn-focus" title="Zoom the camera into the projector (F)">Focus (F)</button>
+    <button type="button" id="btn-character" title="Center the camera on the character (C)">Character (C)</button>
+    <button type="button" id="btn-fullscreen" title="Browser fullscreen (Shift+F)">Fullscreen</button>
+    <div class="sep"></div>
+    <button type="button" id="btn-audio" title="Load an audio file to test the lip sync (T)">Test Audio</button>
+    <button type="button" id="btn-original-voice" title="Restore the original narration" hidden>Narration</button>
+    <button type="button" id="btn-voice" title="Play / pause the alien narration (N)">
+      <span class="hud-led" id="voice-led"></span>Voice (N)
+    </button>
+    <button type="button" id="btn-bounds" title="Show room item bounds (B)">Bounds (B)</button>
+  </div>
+
+  <input type="file" id="voice-file-input" accept="audio/*" hidden>
+
+  <div id="app">
+    
+
+    <div id="main">
+      <div id="stage-wrap">
+        <div id="camera-shell">
+  <div id="viewport" style="" class="">
+    <div id="stage-bounds">
+      <div id="stage-scaler" style="width: 3840px; height: 720px; transform: translate(-1703.15px, 0px) scale(1.2336);">
+        <div id="world">
+
+          <!-- =========================================================
+               LEFT WING (World X: 0 .. 1280)
+               Includes the symmetrical Left Octagonal Screen & Full Laptop
+               ========================================================= -->
+          <section id="left-wing" class="room-wing">
+            <!-- Left Wall Backdrop (0..1280) -->
+            <div class="room-item" id="left-wing-wall" style="left: 0px; top: 0px; width: 1280px; height: 644px; z-index: 1;"></div>
+
+            <!-- Left Lower Bulkhead under Left Window -->
+            <div class="room-item" id="bulkhead-left" style="left: 616px; top: 556px; width: 844px; height: 88px; z-index: 4;"></div>
+
+            <!-- Left Window Space Viewport -->
+            <div class="room-item" id="window-space-left" style="left: 652px; top: 56px; width: 772px; height: 460px; z-index: 3;"></div>
+
+            <!-- Symmetrical Left Octagonal Window Frame -->
+            <div class="room-item" id="window-frame-left" style="left: 610px; top: 16px; width: 856px; height: 540px; z-index: 6; pointer-events: none;"></div>
+
+            <!-- Left Wing Continuous Desk (0..1280) -->
+            <div class="room-item" id="left-wing-desk" style="left: 0px; top: 644px; width: 1280px; height: 76px; z-index: 8;"></div>
+
+
+            <!-- Hint marker in Left Wing -->
+            <div class="room-item" id="left-wing-zone-hint" style="left: 140px; top: 310px; width: 260px; height: 60px; z-index: 20; opacity: 0.4; pointer-events: none;">
+              <div style="border: 1px dashed #6ff890; padding: 10px; font-size: 11px; color: #6ff890; text-align: center;">
+                + LEFT WING EXPANSION<br>Add items at X: 0..600px
+              </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               CORE ROOM (World X: 1280 .. 2560)
+               Center Bookshelf + Symmetrical Right Window + Projector + Tea Cup
+               ========================================================= -->
+          <main id="core-room">
+
+            <!-- Core Wall Backdrop -->
+            <div class="room-item" id="core-wall" style="left: 0px; top: 0px; width: 1280px; height: 644px; z-index: 1;"></div>
+
+            <!-- Right Lower Bulkhead under Right Window -->
+            <div class="room-item" id="bulkhead-right" style="left: 400px; top: 556px; width: 840px; height: 88px; z-index: 4;"></div>
+
+            <!-- Right Window Space Viewport -->
+            <div class="room-item" id="window-space-right" style="left: 438px; top: 56px; width: 772px; height: 460px; z-index: 3;"></div>
+
+            <!-- 16:9 Rectangular Projector Screen Layer inside Right Window -->
+            <div id="projector-layer" aria-hidden="true">
+              <iframe id="scene-frame-a" class="scene-frame" title="Projected scene A" scrolling="no" tabindex="-1"></iframe>
+              <iframe id="scene-frame-b" class="scene-frame" title="Projected scene B" scrolling="no" tabindex="-1"></iframe>
+              <video id="projector-video" playsinline="" controls=""></video>
+              <div class="projector-glass"></div>
+              <div id="projector-standby">
+                <div class="proj-badge">16:9 PROJECTOR READY</div>
+                <div class="proj-hint">Drop a video file here or select one to play</div>
+                <button type="button" id="proj-load-btn">SELECT VIDEO</button>
+                <div class="proj-key">Press [P] to retract · [F] for Full Screen</div>
+              </div>
+              <input type="file" id="proj-file-input" accept="video/*" hidden="">
+            </div>
+
+            <!-- Pixel-Art Rectangular Projector Housing & Struts (Right Window) -->
+            <div class="room-item" id="projector-frame-right" style="left: 438px; top: 56px; width: 772px; height: 460px; z-index: 5; pointer-events: none;"></div>
+
+            <!-- Symmetrical Right Octagonal Window Frame -->
+            <div class="room-item" id="window-frame-right" style="left: 396px; top: 16px; width: 856px; height: 540px; z-index: 6; pointer-events: none;"></div>
+
+            <!-- Central Bookshelf Unit (Between Left & Right Windows!) -->
+            <div class="room-item" id="shelf-unit" style="left: 180px; top: 74px; width: 222px; height: 570px; z-index: 10;"></div>
+
+            <!-- Shelf 1 Items: Mecha Figure + Cozy Mini Hover-Drone -->
+            <div class="room-item interactive" id="mecha-figure" style="left: 218px; top: 130px; width: 60px; height: 74px; z-index: 15;"></div>
+            <div class="room-item interactive" id="shelf1-drone" style="left: 296px; top: 128px; width: 60px; height: 76px; z-index: 15;"></div>
+
+            <!-- Shelf 2 Items: Books + Cozy Retro Toy Robot -->
+            <div class="room-item interactive" id="shelf2-books" style="left: 194px; top: 244px; width: 112px; height: 98px; z-index: 15;"></div>
+            <div class="room-item interactive" id="shelf2-bot" style="left: 316px; top: 266px; width: 56px; height: 76px; z-index: 15;"></div>
+
+            <!-- Shelf 3 Items: Plant + Books -->
+            <div class="room-item interactive" id="shelf3-plant" style="left: 194px; top: 392px; width: 76px; height: 100px; z-index: 15;"></div>
+            <div class="room-item interactive" id="shelf3-books" style="left: 274px; top: 376px; width: 116px; height: 116px; z-index: 15;"></div>
+
+            <!-- Shelf 4 Items: Books + Cozy Nebula Star-Jar Lamp -->
+            <div class="room-item interactive" id="shelf4-books" style="left: 244px; top: 560px; width: 96px; height: 84px; z-index: 15;"></div>
+            <div class="room-item interactive" id="shelf4-lamp" style="left: 346px; top: 576px; width: 52px; height: 68px; z-index: 15;"></div>
+
+            <!-- Hanging Vine Plant (Drapes over upper-left shelf corner) -->
+            <div class="room-item interactive" id="hanging-plant" style="left: 78px; top: 38px; width: 124px; height: 256px; z-index: 25;"></div>
+
+            <!-- Pencil Cup & Desk Tray (Just right of the full laptop) -->
+            <div class="room-item interactive" id="pencil-cup" style="left: 142px; top: 566px; width: 92px; height: 80px; z-index: 28;"></div>
+
+            <!-- Right Wall Control Panel & Sticky Notes -->
+            <div class="room-item interactive" id="right-panel-notes" style="left: 1236px; top: 170px; width: 44px; height: 218px; z-index: 20;"></div>
+
+            <!-- Core Desk Surface & Cabinets -->
+            <div class="room-item" id="core-desk" style="left: 0px; top: 644px; width: 1280px; height: 76px; z-index: 8;"></div>
+
+            <!-- Standard Cozy Tea Cup with Animated Steam (Slidable along desk!) -->
+            <div class="room-item interactive" id="pixel-mug" title="Drag left/right to position the tea cup" style="left: 20px; top: 522px; width: 96px; height: 128px; z-index: 30;"></div>
+            <!-- Inline alien avatar (draggable + scalable in the mockup editor) -->
+            <div class="room-item" id="avatar-layer" aria-label="Alien avatar" style="left: 75.27px; top: 232.49px; width: 544.65px; height: 414.51px; z-index: 60; clip-path: none;">
+<svg id="alienSvg" viewBox="22 6 113 86" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" data-mouth="closed" data-blink="open"><style>
+.mouth-state{display:none}
+svg[data-mouth="closed"] #mouth-closed{display:inline}
+svg[data-mouth="small"] #mouth-small{display:inline}
+svg[data-mouth="mid"] #mouth-mid{display:inline}
+svg[data-mouth="wide"] #mouth-wide{display:inline}
+svg[data-mouth="round"] #mouth-round{display:inline}
+#eyes-open,#eyes-half,#eyes-closed{display:none}
+svg[data-blink="open"] #eyes-open{display:inline}
+svg[data-blink="half"] #eyes-half{display:inline}
+svg[data-blink="closed"] #eyes-closed{display:inline}
+.tw1{animation:twinkle 3.4s infinite ease-in-out}
+.tw2{animation:twinkle 4.7s infinite ease-in-out 1.2s}
+.tw3{animation:twinkle 2.8s infinite ease-in-out .6s}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+            <path fill="#f4f4fa" d="M60 42 H97 V53 H96 V56 H95 V59 H94 V61 H93 V63 H92 V65 H91 V68 H90 V75 H93 V76 H97 V77 H101 V78 H105 V79 H108 V80 H111 V81 H114 V82 H116 V83 H118 V84 H120 V85 H122 V86 H123 V87 H124 V88 H125 V90 H32 V88 H33 V87 H34 V86 H35 V85 H37 V84 H39 V83 H41 V82 H43 V81 H46 V80 H49 V79 H52 V78 H56 V77 H60 V76 H64 V75 H67 V68 H66 V65 H65 V63 H64 V61 H63 V59 H62 V56 H61 V53 H60 Z"></path>
+            <path fill="#060609" d="M61 42 H96 V53 H95 V56 H94 V59 H93 V61 H92 V63 H91 V65 H90 V68 H89 V76 H92 V77 H96 V78 H100 V79 H104 V80 H107 V81 H110 V82 H113 V83 H115 V84 H117 V85 H119 V86 H121 V87 H122 V88 H123 V89 H124 V90 H33 V89 H34 V88 H35 V87 H36 V86 H38 V85 H40 V84 H42 V83 H44 V82 H47 V81 H50 V80 H53 V79 H57 V78 H61 V77 H65 V76 H68 V68 H67 V65 H66 V63 H65 V61 H64 V59 H63 V56 H62 V53 H61 Z"></path>
+            <rect x="68" y="88" width="21" height="4" fill="#060609"></rect>
+            <g fill="#f4f4fa">
+              <rect x="76" y="80" width="1" height="1" class="tw1"></rect>
+              <rect x="65" y="84" width="1" height="1"></rect>
+              <rect x="101" y="84" width="1" height="1" class="tw2"></rect>
+              <rect x="82" y="87" width="1" height="1"></rect>
+              <rect x="75" y="92" width="1" height="1" fill="#9ea2ba" class="tw3"></rect>
+              <rect x="46" y="87" width="1" height="1" class="tw3"></rect>
+              <rect x="111" y="89" width="1" height="1"></rect>
+              <rect x="57" y="89" width="1" height="1" fill="#9ea2ba"></rect>
+              <rect x="92" y="82" width="1" height="1" fill="#9ea2ba" class="tw1"></rect>
+            </g>
+            <g id="character-jacket" transform="translate(24 64) scale(0.25)">
+              <path fill="#08070c" d="M159 10h5v2h3v4h5v32h-2v1h1v2h2v3h1v3h1v2h2v4h1v1h1v2h1v3h1v2h1v2h1v1h1v3h2v2h1v2h1v2h1v3h2v2h1v2h2v3h1v2h1v1h1v2h1v3h1v2h2v2h1v2h2v5h-201v-5h1v-3h1v-1h1v-3h2v-2h1v-2h1v-4h1v-3h2v-1h1v-3h1v-1h1v-1h2v-5h1v-3h2v-1h1v-3h3v-2h2v-2h2v-1h2v-2h5v-2h2v-4h5v-1h3v-1h2v-1h5v-1h3v-3h3v2h3v-2h4v-2h6v-1h4v-3h17v-2h3v-1h4v-1h6v-2h5v-1h6v-2h7v-1h1v-1h1v-3h3v-3h1v-1h1v-1h1v-2h2v-1h3v-1h1v1h1v-1h2v-1h3v-1h1v-1h1v-1h3v-1h2v-1h1v-2h2v-1h3v-1h2zM272 10h5v1h1v1h5v3h2v2h1v-1h1v1h2v1h1v1h1v1h2v1h2v1h1v1h2v-1h1v2h3v1h2v1h1v1h1v2h1v2h2v2h2v1h1v1h1v1h7v2h4v1h5v1h6v1h1v1h2v1h5v2h10v2h7v1h4v1h6v1h2v1h2v2h6v1h4v1h4v1h2v1h5v1h1v2h2v1h1v1h2v1h4v1h1v2h1v1h2v1h1v1h1v4h3v1h1v1h2v3h2v5h1v1h1v1h1v3h1v1h2v3h1v4h1v2h1v2h2v3h3v9h-201v-2h1v-3h1v-3h3v-3h1v-3h1v-2h1v-1h1v-2h1v-3h2v-2h1v-2h2v-3h1v-2h1v-2h1v-2h2v-3h1v-1h2v-2h1v-4h1v-3h1v-1h1v-4h1v-2h2v-3h1v-1h1v-3h1v-2h-1v-32h5v-4h3z"></path>
+              <path fill="#15141a" d="M160 11h4v1h-4zM272 11h1v1h-1zM276 12h3v1h-3zM280 13h2v2h-2zM164 14h2v4h1v2h-1v3h-1v3h-1v10h1v5h1v2h1v4h1v2h2v2h-2v-1h-3v-3h-1v-1h1v-1h-2v-1h-2v-3h-1v-4h-1v-1h-1v-3h-1v-7h1v-2h1v-2h1v-4h1v-1h2v-2h1zM269 14h3v2h1v2h2v1h1v4h1v2h1v3h1v5h-1v4h-2v3h-1v2h-3v1h1v3h-1v2h-1v3h-1v5h1v1h1v1h-3v-1h-1v-1h-3v-1h-2v-1h2v-4h1v-2h2v-3h1v-4h3v-2h-1v-2h1v-12h-1v-1h-1v-2h-1v-1h-1v-3h1zM289 20h2v1h-2zM143 21h2v1h-2zM292 22h3v1h-3zM134 27h1v1h-1zM127 32h2v2h-2zM132 32h1v1h-1zM304 34h1v1h-1zM305 35h1v1h-1zM312 36h2v1h-2zM119 37h1v2h-1zM129 37h1v2h-3v-1h2zM306 37h1v1h-1zM316 37h3v1h-3zM120 41h2v1h-2zM119 42h1v2h-1zM125 42h1v1h-1zM319 43h1v2h-1zM93 44h1v3h-1zM314 45h2v1h-2zM342 45h1v2h-1zM320 46h2v1h-2zM94 47h1v1h-1zM114 47h2v1h-2zM118 48h1v4h-1v-1h-1v-2h1zM122 48h1v2h-1zM317 48h1v4h-1zM95 49h1v2h-1zM338 49h2v4h-2zM111 50h2v2h-2zM66 51h2v2h-2zM96 51h2v2h1v3h1v1h-2v-2h-2zM170 51h1v2h1v2h1v2h1v1h1v3h-1v-2h-1v-1h-1v-2h-4v1h-2v-1h1v-1h1v-2h2zM57 53h1v2h-1zM119 53h1v1h3v1h5v1h3v1h-4v1h-3v1h-6v-1h4v-3h-3zM129 53h1v1h-1zM268 53h1v-2h-1zM326 53h2v1h-2zM107 54h4v1h-4zM114 54h2v1h-2zM283 54h2v1h-2zM300 54h4v2h-4zM310 54h6v1h-3v2h-3zM328 54h2v2h-2zM336 54h2v2h-2zM74 55h1v1h-1zM138 55h1v1h-1zM150 55h4v1h-4zM297 55h1v1h-1zM156 56h2v1h1v1h-2v-1h-1zM263 56h1v1h1v1h-3v-1h1zM326 56h2v1h-2zM359 56h2v4h-1v-2h-1zM384 56h3v1h-3zM52 57h1v1h-1zM76 57h1v4h1v5h-1v-4h-1zM140 57h9v1h-9zM164 57h2v1h-2zM290 57h2v1h-2zM329 57h2v2h-2zM336 57h1v4h-1v3h-1v4h-1v4h-3v-2h1v-3h2v-5h1v-2h1zM42 58h1v2h-1zM54 58h2v5h-2zM134 58h5v1h-5zM168 58h3v1h-3zM261 58h1v3h-1zM265 58h3v1h-3zM272 58h3v1h-3zM313 58h3v1h-3zM105 59h1v6h-1zM112 59h4v1h-4zM126 59h3v1h-3zM156 59h1v2h-1zM167 59h1v3h-3v-1h2zM268 59h1v2h-1zM282 59h1v2h-1zM322 59h3v1h-3zM40 61h1v1h-1zM100 61h1v5h1v1h-2zM118 61h5v1h-5zM175 61h1v2h-1zM318 61h1v1h1v1h-1v1h-1zM358 61h1v6h-1zM117 62h1v2h-1zM323 62h2v1h-2zM396 62h2v1h-2zM138 63h9v1h2v3h-2v1h-2v2h-2v-2h-3v-2h-1v-2h-1zM279 63h1v2h-1zM289 63h10v1h1v1h3v-1h2v1h4v-1h1v1h2v1h1v-1h5v1h4v1h3v-1h3v-1h2v2h-1v1h-10v1h-1v2h1v1h1v1h-2v-1h-2v-1h-2v-2h-1v-2h-1v5h-2v-3h-3v2h-1v-3h-10v2h-1v2h-3v-2h-2v-2h-1v-1h-3v-3h3zM330 63h1v2h-1zM124 64h5v1h1v1h1v1h-2v1h-2v1h-1v3h-1v-6h-1v6h-1v-3h-5v-1h-2v1h-2v-1h-6v-1h2v-1h8v-1h2v1h2v-1h2zM379 64h1v3h-2v-1h1zM395 64h1v2h-1zM401 64h3v2h2v1h-3v-1h-2zM153 65h3v1h-3zM258 65h1v2h-1zM159 66h1v1h-1zM298 66h1v-1h-1zM399 66h1v1h1v2h-3v-1h1zM102 67h2v3h-2zM132 67h2v1h-1v2h-1v-1h-1v-1h1zM136 67h1v1h-1zM150 67h1v2h-1zM157 67h1v2h-1zM179 67h1v2h-1zM257 67h1v3h-1zM285 67h1v2h-1zM300 67h2v-1h-2zM356 67h2v2h-2zM43 68h2v1h-2zM138 68h2v2h3v1h-3v1h1v1h-1v1h-2v-1h1v-2h-2v-1h1zM353 68h1v1h-1zM377 68h1v2h-1zM392 68h1v2h-1zM27 69h2v1h-2zM45 69h1v2h-3v-1h2zM80 69h2v1h-1v3h2v3h-1v-2h-2zM117 69h1v3h-1zM316 69h1v-1h-1zM354 69h2v4h-2zM104 70h1v2h-1zM147 70h2v1h-2zM390 70h2v3h-2zM396 70h3v1h-3zM37 71h1v2h-1zM46 71h1v3h1v2h1v1h-2v-1h-1zM58 71h1v2h-1zM127 71h2v2h-2zM133 71h4v1h-4zM313 71h1v3h3v1h3v1h2v3h-4v-2h-2v-2h-4v-2h1zM132 72h1v2h3v1h-3v1h-1zM151 72h1v1h-1zM180 72h2v2h-1v-1h-1zM112 73h4v1h-2v1h-3v-1h1zM119 73h4v1h1v1h-4v2h-2v2h-4v-3h2v-1h3zM303 73h1v3h-1v2h1v2h2v2h-2v-1h-2v-1h-6v-5h6v-1h1zM330 73h2v3h2v2h-5v-1h-1v-1h-2v-1h4zM376 73h1v1h-1zM396 73h2v2h-2zM38 74h2v1h-2zM104 74h2v1h4v1h-2v1h-1v1h-5v-2h2zM323 74h2v1h-2zM353 74h1v2h-1zM182 75h1v2h1v1h-2zM253 75h1v3h-2v-1h1zM388 75h1v2h-2v-1h1zM60 76h3v5h1v3h-1v-1h-1v-2h-2zM83 76h1v2h-1zM134 76h2v2h-2zM352 76h1v2h-1zM373 76h3v5h-2v2h-1v1h-1v-3h1zM41 77h1v1h1v2h3v1h-3v3h3v4h1v5h1v2h1v1h-1v3h1v4h3v1h-1v2h2v6h-16v-2h1v-1h2v-2h1v-1h1v-1h-1v-1h-1v-2h2v-2h4v-1h-1v-1h-2v1h-1v-1h-2v-1h2v-1h-2v1h-2v-2h-3v-3h2v1h5v-4h-1v-9h-1v-2h1zM394 77h1v1h1v2h-1v9h-1v4h5v-1h2v3h-3v2h-2v-1h-2v1h2v1h-2v1h-1v-1h-1v1h-2v1h4v2h1v3h1v1h-1v1h3v2h1v3h-16v-5h1v-3h1v-1h2v-4h1v-3h-1v-1h1v-2h1v-5h1v-4h3v-3h-3v-1h3v-2h1zM20 78h1v2h-1zM48 78h3v2h-3zM99 78h2v2h-2zM184 78h1v2h-1zM251 78h1v2h-1zM335 78h2v2h-2zM385 78h3v2h-3zM415 78h1v2h-1zM51 80h1v1h1v6h-2v-3h-2v-1h2zM84 80h2v1h-2zM96 80h3v1h-3zM130 80h4v1h-2v1h-2zM140 80h3v1h-3zM293 80h3v1h-3zM337 80h3v1h-3zM350 80h2v1h-2zM384 80h1v3h2v1h-2v3h-2v-6h1zM107 81h1v1h2v1h-4v1h-2v-1h-2v1h2v1h-2v2h-4v-3h1v1h2v-1h-1v-1h1v-1h6zM185 81h1v1h1v1h-2zM250 81h1v2h-2v-1h1zM328 81h1v1h7v2h-1v1h2v-1h1v3h-4v-2h-2v-1h2v-1h-2v1h-2v-1h-4v-1h2zM84 82h3v1h2v2h-2v2h-3v1h-2v2h-2v-3h3v-2h3v-2h-2zM92 82h3v1h-2v1h-3v-1h2zM341 82h3v1h2v1h-3v-1h-2zM349 82h3v1h-2v2h3v2h3v3h-2v-2h-2v-1h-3v-2h-2v-2h2zM390 82h2v1h-2zM64 84h1v3h1v1h-2zM140 84h1v2h2v-1h1v2h2v1h-3v-1h-3zM295 84h1v3h-3v1h-3v-1h2v-2h1v1h2zM371 84h1v4h-2v-1h1zM22 85h3v2h2v1h2v1h-3v-1h-5v-1h1zM95 85h1v4h-3v1h-1v-2h2v-1h1zM187 85h2v2h-2zM247 85h2v2h-2zM340 85h1v2h1v1h2v2h-1v-1h-3zM411 85h3v2h1v1h-5v1h-3v-1h2v-1h2zM125 86h2v1h-2zM137 86h2v1h-1v1h-2v-1h1zM297 86h2v1h1v1h-2v-1h-1zM309 86h2v1h-2zM53 87h1v1h2v3h1v4h3v-2h2v2h2v1h-4v2h-4v2h1v5h1v4h1v3h-2v-3h-1v-5h-2v-4h-2v-4h-1v-1h2v-5h-1v-1h1zM189 87h1v1h1v2h-1v-1h-1zM246 87h1v2h-1v1h-1v-2h1zM382 87h1v2h1v1h-1v5h2v1h-1v4h-2v6h-3v1h3v2h-3v1h-2v-1h1v-6h1v-3h1v-2h-4v-2h-4v-1h2v-2h2v2h3v-4h1v-3h2zM13 88h1v1h-1zM77 88h1v2h-3v-1h2zM125 88h2v1h-2zM134 88h2v4h2v2h5v-1h2v2h-4v1h-5v-1h-2zM300 88h2v7h-2v1h-5v-1h-4v-2h2v1h5v-2h2zM309 88h2v1h-2zM358 88h1v1h2v1h-3zM422 88h1v1h-1zM30 90h3v2h-1v1h-1v-2h-1zM48 90h3v1h-3zM65 90h3v1h1v1h-1v1h1v3h-4v-1h-1v-2h2v-2h-1zM71 90h4v1h-4zM84 90h3v1h-3zM122 90h1v5h-1zM130 90h1v2h-1zM305 90h1v2h-1zM313 90h1v5h-1zM349 90h3v1h-3zM361 90h4v1h-4zM368 90h3v1h-1v2h2v2h-1v1h-4v-3h1v-1h-1v-1h1zM385 90h3v1h-3zM403 90h3v1h-1v2h-1v-1h-1zM192 91h1v3h-1zM243 91h1v3h-1zM49 92h2v1h-2zM81 92h1v3h-2v-2h1zM354 92h1v1h1v2h-2zM385 92h2v1h-2zM76 93h2v2h2v1h-3v-1h-1zM358 93h2v2h-1v1h-3v-1h2zM124 94h2v4h3v1h2v2h1v1h5v1h-3v4h-1v-2h-2v-1h-2v-2h-4v-2h-1zM193 94h1v2h-1zM242 94h1v2h-1zM310 94h2v6h-1v3h-2v2h-3v2h-4v3h-3v2h-8v-2h1v-1h3v-2h3v2h1v-3h4v-1h2v-2h-1v-2h1v-2h2v-1h3zM74 95h1v1h2v1h-2v1h-1zM361 95h1v3h-1v-1h-2v-1h2zM54 96h2v-3h-2zM304 96h2v1h-2zM380 96h2v-3h-2zM66 97h2v2h-2zM69 97h1v1h1v1h-2zM143 97h1v1h2v1h-3zM195 97h1v2h-1zM240 97h1v2h-1zM292 97h1v2h-3v-1h2zM366 97h1v2h-2v-1h1zM368 97h2v2h-2zM134 98h3v3h-1v-2h-2zM300 98h4v1h-4zM58 99h1v1h3v-1h1v3h1v-2h4v-1h1v3h-3v2h2v8h-3v-2h-3v-3h-2v-4h-1v-1h-1zM147 99h2v2h-2zM196 99h1v2h-1zM239 99h1v2h-1zM287 99h2v2h-2zM367 99h1v1h4v2h1v-3h1v1h3v-1h1v3h-1v1h-1v4h-2v2h-2v-2h-1v3h1v2h-4v-9h-1zM299 101h1v1h2v1h-3zM84 102h4v1h1v3h3v3h1v1h-1v2h-8zM143 102h2v1h-2zM197 102h1v1h1v1h-2zM285 102h1v1h1v1h2v2h-3v-2h-1zM291 102h2v1h-2zM417 102h4v4h-1v-2h-3v2h-1v1h-1v-1h-1v-1h1v-2h2zM16 103h2v1h2v-1h2v1h-1v1h3v-1h2v2h1v1h5v3h1v2h-4v-2h-2v-1h-2v-2h-3v-1h-3v-1h-3zM293 103h2v1h-2zM347 103h5v9h-8v-3h2v-3h1zM360 103h2v9h-4v-2h-2v-1h2v-2h2zM428 103h2v1h-2zM199 104h1v2h-1zM235 104h2v3h-2zM272 104h6v1h-2v1h-1v-1h-2v1h-1zM75 105h1v1h1v1h1v3h2v2h-6v-6h1zM144 105h1v1h4v1h1v-1h1v3h2v3h-8v-2h1v-3h-5v-1h3zM291 105h1v1h-1zM200 106h1v3h-1zM411 106h3v3h-2v1h-2v2h-7v-2h3v-1h1v-2h4zM136 107h1v5h-3v-2h2zM157 107h1v2h-1zM233 107h2v3h-1v-1h-1zM269 107h1v2h-1zM277 107h1v2h-1zM284 107h2v2h-2zM405 107h1v2h-1zM63 109h1v-2h-1zM138 109h1v1h1v2h-2zM201 109h2v3h-1v-2h-1zM273 109h3v1h-1v2h-4v-2h2zM16 110h3v2h-3zM26 110h1v2h-1zM161 110h2v2h-2zM233 110h1v2h-1zM282 110h1v2h-1z"></path>
+              <path fill="#211f26" d="M273 11h3v2h-1v-1h-2zM160 12h4v3h-1v2h-2v1h-1v4h-1v-1h-1v-1h1v-1h-1v-1h1v-3h1v-1h1v-1h-1zM278 13h1v1h1v1h2v1h-2v1h-2zM272 15h3v2h1v1h1v5h-1v-4h-1v-1h-2v-2h-1zM290 21h2v2h-1v-1h-1zM158 22h1v2h-1zM287 22h2v1h-2zM277 23h2v5h-1v-3h-1zM293 23h2v1h-2zM136 24h1v3h-1v-1h-2v-1h2zM157 24h1v2h-1zM290 24h3v1h2v2h-2v-1h-1v2h1v1h-1v2h-1v-2h-1v-2h-1v-2h1zM139 26h2v1h2v1h1v1h1v4h-2v1h-2v-2h2v-1h-3v1h-1v-2h1v-1h-1zM298 26h1v1h-1zM301 28h1v1h1v3h-1v-2h-2v-1h1zM130 29h1v2h-1zM133 29h1v3h-2v-2h1zM137 32h2v1h-2zM303 32h1v2h-1zM157 33h1v3h1v1h1v4h1v1h-1v1h-2v-1h-1v-1h-1v-1h1v-1h1v-2h-1zM278 33h1v4h-1zM134 34h2v1h-2zM130 35h1v2h-1zM300 36h3v1h1v2h-1v-1h-1v-1h-2zM306 36h1v1h-1zM133 37h1v1h2v1h1v-1h1v2h1v1h1v4h-1v-2h-2v2h-1v-1h-2v-1h-3v-1h-1v-1h1v-2h2zM276 37h1v1h1v1h2v1h-3v1h-1v1h-1v-2h1zM307 38h2v1h-2zM127 39h2v1h-2zM271 39h1v2h-1zM298 39h1v2h1v-2h3v2h-1v1h-4zM126 40h1v1h-1zM295 41h2v1h-2zM329 41h1v1h-1zM332 41h2v1h-2zM118 42h1v1h-1zM120 42h2v1h-2zM272 42h3v4h1v1h-3v1h-1v-2h1v-3h-1zM116 43h1v1h-1zM123 43h2v2h-1v1h-1v2h-1v-1h-2v-1h2v-2h1zM311 43h2v1h1v2h-1v-1h-1v-1h-1zM161 44h2v1h-2zM94 45h1v2h-1zM132 45h2v1h-2zM163 45h2v1h-1v1h1v3h3v1h2v2h-2v2h-1v1h-1v-2h-1v-1h-1v-4h-1v-2h-2v-1h2zM314 46h3v2h-1v-1h-2zM304 47h1v2h1v2h-3v-1h-1v-1h1v-1h1zM306 47h1v2h-1zM340 47h1v2h-1zM95 48h3v3h-2v-2h-1zM132 48h1v2h1v1h-3v1h-1v-3h2zM134 48h2v2h-2zM271 48h1v3h-1zM273 48h2v1h-2zM277 48h1v2h-1zM324 48h1v1h-1zM110 49h2v1h-1v2h-3v-2h2zM318 49h1v2h-1zM325 49h3v4h-2v-3h-1zM362 50h2v1h-2zM95 51h1v2h-1zM116 51h2v1h-1v2h-3v-1h2zM268 51h1v2h-1zM270 51h1v2h1v1h-2zM368 51h3v2h-3zM140 52h1v3h-1zM287 52h9v1h-4v1h-5zM317 52h1v1h-1zM127 53h2v3h-1v-1h-5v-1h4zM337 53h1v1h-1zM74 54h1v1h-1zM133 54h3v1h2v1h-5zM149 54h4v1h-4zM285 54h1v1h-1zM309 54h1v3h-5v-1h3v-1h1zM54 55h2v1h-2zM114 55h2v1h-2zM120 55h2v2h-2zM263 55h2v2h-1v-1h-1zM270 55h2v1h3v2h-3v-1h-1v-1h-1zM298 55h2v1h-2zM313 55h3v2h-3zM331 55h3v1h-3zM49 56h3v1h-3zM75 56h2v1h-1v4h-1zM104 56h3v1h-2v6h-1v-2h-2v-2h2zM108 56h2v3h-2zM131 56h1v1h-1zM139 56h2v1h-1v1h-1zM145 56h2v1h-2zM154 56h2v1h-2zM164 56h2v1h-2zM171 56h1v2h1v1h1v2h1v2h1v2h2v2h1v4h1v2h1v1h1v4h2v2h2v1h-1v2h2v4h-1v-1h-1v1h-1v-5h-1v1h-1v-3h-2v-1h-1v-1h-1v-4h-2v-2h-1v-5h-2v-3h-1v-1h-1v-2h-3v-2h3v-1h-5v-1h5zM276 56h4v1h-1v1h-3zM329 56h2v1h-2zM98 57h1v2h2v2h-1v1h-1v-1h-1zM127 57h2v1h-2zM159 57h5v2h-4v-1h-1zM289 57h1v1h-1zM292 57h4v1h-4zM331 57h3v3h-2v2h-1v-2h-1v-1h1zM116 58h2v1h-2zM133 58h1v1h-1zM263 58h2v1h-1v2h1v2h-2v2h-1v1h-1v-1h-1v-4h3zM283 58h3v1h-3zM297 58h3v1h-3zM302 58h1v1h-1zM312 58h1v1h-1zM316 58h1v1h-1zM380 58h2v4h-2zM157 59h1v2h-1zM266 59h2v2h-2zM272 59h1v2h-1zM279 59h3v2h-3zM306 59h4v1h-4zM320 59h2v1h-2zM312 60h4v1h-4zM359 60h2v1h-1v1h-1zM101 61h1v3h-1zM116 61h2v1h-1v1h-5v-1h4zM268 61h3v1h1v1h-3v-1h-1zM275 61h1v1h-1zM40 62h1v1h-1zM163 62h3v2h-3zM320 62h3v1h-3zM41 63h1v3h-1zM56 63h1v3h1v1h1v2h-1v2h-1v-4h-1zM277 63h2v1h-2zM395 63h1v1h-1zM105 65h2v2h1v1h-1v1h-1v-2h-1zM282 65h1v1h-1zM32 66h3v1h-3zM37 66h1v1h-1zM259 66h2v3h-1v2h-1v1h-1v1h2v1h-2v4h-1v1h-1v1h-2v3h-1v-1h-1v5h-1v-1h-1v1h-1v-4h2v-2h-1v-1h2v-2h2v-5h2v-1h1v-2h1v-3h1zM276 66h2v1h1v2h-2v-2h-1zM332 66h2v1h-2zM393 66h3v1h-2v2h-1zM401 66h2v1h-2zM43 67h2v1h-2zM78 67h2v4h-2zM100 67h2v2h-1v-1h-1zM134 67h2v1h-2zM156 67h1v4h-3v-1h2zM353 67h1v1h-1zM355 67h1v2h-1zM378 67h2v1h-2zM35 68h1v2h1v1h-2zM108 68h6v1h2v-1h2v1h-1v3h1v1h-5v-1h1v-2h-1v-1h-3v1h-2zM296 68h10v3h-1v-2h-1v1h-4v1h-2v2h-5v-1h2v-2h1zM319 68h9v1h-2v1h-1v2h-1v-2h-2v-1h-2v3h-1v-1h-1v-2h1zM331 68h1v2h-1zM38 69h2v1h-2zM122 69h1v4h-3v-1h2zM126 69h3v2h-2v2h-2v-1h1zM131 69h1v1h1v2h-1v1h-1zM150 69h1v2h-2v-1h1zM307 69h2v2h-2zM313 69h1v2h-1zM399 69h1v4h-1v5h-1v2h-2v-2h-1v-2h1v-1h2v-4h1zM102 70h2v2h-2zM377 70h1v3h-2v-2h1zM59 71h1v2h-1zM68 71h2v2h-2zM84 71h2v2h-2zM152 71h1v1h-1zM300 71h2v1h-2zM304 72h2v1h-2zM311 72h1v2h-1zM320 72h3v1h3v2h-1v-1h-3v-1h-2zM36 73h2v2h2v1h1v2h-1v2h-2v-2h-1v-3h-1zM102 73h2v2h-2zM110 73h1v2h-1zM127 73h2v1h-2zM307 73h2v1h-2zM314 73h3v1h-3zM332 73h2v2h-2zM354 73h2v1h-2zM388 73h2v2h-2zM394 73h2v1h-1v1h-1zM51 74h3v1h2v3h2v-1h-1v-2h1v1h1v-1h3v1h-2v2h-1v3h3v2h1v1h1v4h1v1h-2v1h1v1h2v2h-2v2h-2v-2h-2v2h-3v-3h1v-2h2v-1h-2v-1h-4v-1h-1v-6h-1v-1h-1v-2h-2v-2h2zM64 74h1v1h4v1h1v2h-1v2h1v1h1v1h-1v2h-1v1h1v2h-1v1h2v-1h1v-2h-1v-1h3v-1h1v5h1v-1h2v-3h2v1h1v2h-1v2h-2v-1h-1v1h-2v1h-4v1h-1v1h2v3h-1v-2h-2v-2h-1v-2h-2v-1h2v-3h-2v-3h-1v-4h1v2h2v-2h-2v-1h-1v-1h-1zM136 74h1v1h-1zM286 74h1v1h-1zM371 74h1v2h-1v1h-1v1h-2v2h2v-2h1v4h-1v3h-2v3h2v1h-2v2h-1v2h-2v2h-1v-3h2v-1h-1v-1h-4v-1h-2v-1h-1v1h-2v-2h-1v-2h1v-1h2v3h2v1h1v-5h1v1h3v1h-1v2h1v1h2v-1h-1v-2h1v-1h-1v-2h-1v-1h1v-1h1v-2h-1v-2h1v-1h4zM382 74h3v2h2v2h-2v2h-1v1h-1v6h-1v1h-4v1h-2v1h2v2h1v3h-3v-2h-2v2h-2v-2h-2v-2h2v-1h1v-1h-2v-1h1v-4h1v-1h1v-2h3v-3h-1v-2h-2v-1h3v1h1v-1h1v2h-1v1h2v-3h2zM120 75h2v1h-2zM146 75h1v2h-1zM289 75h1v2h-1zM314 75h2v1h-2zM72 76h2v1h-2zM112 76h2v3h-2zM127 76h4v4h-1v-2h-3zM132 76h1v4h-1zM303 76h1v2h-1zM305 76h4v2h-3v2h-1zM322 76h2v3h-2zM362 76h2v1h-2zM43 77h2v3h-2zM84 77h2v1h-2zM99 77h3v1h-3zM334 77h3v1h-3zM350 77h2v1h-2zM392 77h1v3h-1zM36 78h1v2h-1zM81 78h1v2h-1zM83 78h1v2h-1zM86 78h1v2h-1zM96 78h2v2h-2zM338 78h2v2h-2zM349 78h1v2h-1zM352 78h1v2h-1zM354 78h1v2h-1zM399 78h1v2h-1zM114 79h3v1h-3zM127 79h2v1h-2zM307 79h2v1h-2zM319 79h3v1h-3zM40 80h1v9h1v4h-5v-1h-4v-2h-3v-1h-1v-1h-2v-1h-2v-2h1v-1h3v-2h1v-1h5v1h1v-1h4zM106 80h4v1h-3v1h-2v-1h1zM154 80h2v1h-2zM280 80h2v1h-2zM326 80h5v2h-2v-1h-3zM395 80h1v1h4v1h1v-1h5v1h1v2h3v1h1v2h-2v1h-2v1h-1v1h-3v2h-4v1h-5v-4h1zM54 81h2v-1h-2zM72 81h2v1h-2zM93 81h2v1h-2zM98 81h1v1h-1zM110 81h2v1h-2zM147 81h2v1h-2zM161 81h3v1h1v1h-2v-1h-2zM272 81h3v1h-2v1h-2v-1h1zM287 81h2v1h-2zM324 81h2v1h-2zM337 81h1v1h-1zM341 81h2v1h-2zM362 81h2v1h-2zM380 81h2v-1h-2zM64 82h1v2h-1zM99 82h2v1h-1v1h-2v-1h1zM371 82h1v2h-1zM106 83h1v2h-1zM145 83h1v2h-1zM147 83h2v2h-2zM152 83h1v2h-1zM156 83h2v2h-2zM160 83h1v2h-1zM275 83h1v2h-1zM278 83h2v2h-2zM283 83h1v2h-1zM287 83h2v2h-2zM290 83h1v2h-1zM329 83h1v2h-1zM336 83h2v1h-2zM33 84h2v-1h-2zM47 84h1v3h-1zM104 84h1v3h-3v-2h2zM125 84h2v2h-2zM138 84h2v3h-1v-1h-1zM141 84h2v2h-2zM293 84h2v2h-2zM296 84h2v2h-1v1h-1zM309 84h2v2h-2zM331 84h1v1h2v2h-3zM388 84h1v3h-1zM401 84h2v-1h-2zM65 85h1v2h-1zM82 85h1v2h-1zM87 85h2v2h-2zM94 85h1v2h-1zM153 85h1v1h4v2h1v-1h2v4h-1v2h1v-2h2v-4h1v-1h2v2h2v1h2v1h-3v3h-1v-2h-1v2h1v1h1v1h1v-4h3v-1h3v1h2v2h2v1h-4v1h1v2h1v-2h3v1h2v1h1v1h-2v-1h-1v1h-1v-1h-1v1h-2v1h2v2h1v-2h5v-2h2v1h-1v3h1v1h-1v2h-1v1h3v1h-1v3h1v-3h1v-3h-1v-1h2v4h1v1h1v-1h1v-1h1v2h3v3h2v2h-3v-2h-1v-1h-1v3h-15v-2h-2v-3h-1v-1h-1v-2h1v-1h1v-1h-2v2h-1v-1h-1v-1h1v-1h1v-2h-2v3h-3v-1h2v-3h-3v1h1v2h-2v-4h-1v1h-1v1h-1v-1h-3v-1h1v-1h2v-1h-2v1h-2v-1h-1v-1h-1v-1h-3v-2h-1v-2h4v-2h-4zM282 85h1v2h-4v2h4v2h-1v2h-3v1h-1v1h-1v1h-2v-1h-2v1h2v1h1v1h-3v1h-1v-1h-1v-1h-1v4h-2v-2h1v-1h-3v3h2v1h-3v-3h-2v2h1v1h-1v1h-3v1h-1v1h-1v-1h-2v-1h-1v2h-2v-2h-1v1h-1v1h2v2h1v2h1v1h-1v2h-2v-2h-1v2h-10v-3h1v-2h1v-1h1v-1h1v-2h2v2h1v-2h3v-2h1v-3h-1v-1h2v2h5v2h1v-2h2v-1h-2v-1h-1v1h-1v-1h-1v1h-2v-1h1v-1h2v-1h3v2h1v-2h1v-1h-4v-1h2v-2h2v-1h3v1h3v4h1v-1h1v-1h1v-2h-1v2h-1v-3h-3v-1h2v-1h2v-2h2v1h1v4h2v2h1v-2h-1v-4h2v1h1v-2h4zM341 85h1v2h-1zM347 85h2v2h-2zM353 85h1v2h-1zM370 85h1v2h-1zM37 87h1v-2h-1zM48 87h1v3h-1zM51 87h1v1h-1zM60 87h2v-3h-2zM92 87h2v1h-2zM96 87h5v1h-5zM114 87h2v1h-2zM123 87h1v1h1v1h-2v1h-1v-2h1zM188 87h1v2h1v1h1v1h1v3h1v2h1v1h1v2h1v2h1v3h2v2h-3v-3h-1v-1h-1v-3h-1v-1h-2v-3h-1v-2h-1v-2h-2v-3h1zM247 87h1v1h1v3h-2v2h-1v2h-1v3h-2v1h-1v2h-1v2h-1v2h-1v1h-1v1h-1v-3h2v-3h1v-2h1v-2h1v-1h1v-2h1v-3h1v-1h1v-1h1zM312 87h1v1h1v2h-1v-1h-2v-1h1zM320 87h2v1h-2zM335 87h5v1h-5zM342 87h2v1h-2zM374 87h2v-3h-2zM384 87h1v1h-1zM387 87h1v3h-1zM398 87h1v-2h-1zM82 88h2v1h-2zM90 88h2v1h-2zM110 88h1v2h-4v-1h3zM325 88h1v1h3v1h-4zM344 88h2v1h-2zM352 88h2v1h-2zM36 89h2v-1h-2zM51 89h1v1h1v5h-2zM93 89h1v2h-1v1h-3v-1h2v-1h1zM130 89h2v2h-1v-1h-1zM304 89h2v1h-1v1h-1zM342 89h1v1h1v1h2v1h-3v-1h-1zM384 89h1v6h-2v-5h1zM398 89h2v-1h-2zM78 90h2v1h-2zM356 90h2v1h-2zM80 91h2v1h-2zM114 91h2v1h-2zM320 91h2v1h-2zM354 91h2v1h-2zM26 92h1v1h3v2h2v1h1v-3h2v3h1v1h1v1h5v1h4v1h-4v2h-2v2h1v1h1v1h-1v1h-1v2h-2v1h-1v2h-4v-2h-1v-3h-5v-1h-1v-2h-2v1h-3v-1h1v-1h-2v1h-2v-1h-2v-1h-3v-3h1v-1h1v-1h4v1h1v1h5v-6h1zM77 92h3v1h-3zM84 92h3v1h1v3h1v1h-1v1h1v1h1v1h2v2h-3v1h-1v-1h-4v10h-4v-2h-2v-3h-1v-1h-1v-1h-1v1h-1v6h-6v-8h-2v-2h3v-3h2v-1h4v-1h2v1h3v-3h4v1h3v-1h-3zM110 92h1v2h-1zM116 92h1v2h-1zM119 92h3v2h-2v1h-1zM130 92h1v2h-1zM305 92h1v2h-1zM314 92h3v3h-1v-1h-2zM319 92h1v2h-1zM325 92h1v2h-1zM349 92h3v3h-3v1h3v-1h4v3h3v-1h2v1h4v1h2v4h1v3h-2v-1h1v-1h-3v2h1v6h-3v-9h-2v4h-2v2h-2v1h2v2h-6v-9h-5v3h-1v3h-2v3h-2v-2h-1v-3h1v-1h1v-3h1v-3h2v-1h1v-1h1v-1h-1v-1h1v-3h1zM356 92h3v1h-3zM409 92h1v1h1v6h5v-1h1v-1h4v1h1v1h1v3h-1v3h-1v-3h-4v1h-2v2h-1v1h-3v1h-4v2h-1v-2h-1v2h1v1h-3v2h-4v-3h-1v-2h-3v-1h1v-1h-1v-3h-1v-2h-4v-1h4v-1h5v-1h2v-4h2v3h1v-1h2v-2h3zM16 93h3v3h-3zM102 93h2v2h-2zM172 93h1v-2h-1zM263 93h1v-2h-1zM332 93h2v2h-2zM417 93h3v3h-3zM108 94h2v1h-2zM326 94h2v1h-2zM122 95h2v5h1v2h-2v-6h-1zM141 95h2v1h-2zM293 95h2v1h-2zM312 95h2v1h-1v6h-1v1h-1v-3h1zM69 96h1v1h-1zM96 96h2v1h-2zM101 96h3v1h-3zM332 96h3v1h-3zM338 96h2v1h-2zM366 96h1v1h-1zM60 97h2v1h-2zM64 97h2v2h-2zM105 97h2v1h-2zM120 97h2v1h-2zM140 97h3v1h-3zM293 97h3v1h-3zM314 97h2v1h-2zM329 97h2v1h-2zM370 97h2v2h-2zM374 97h2v1h-2zM59 98h1v1h2v1h-3zM84 98h2v-1h-2zM100 98h1v1h1v1h-2zM112 98h2v1h-2zM146 98h1v3h-1zM289 98h1v3h-1zM322 98h2v1h-2zM335 98h1v2h-2v-1h1zM350 98h2v-1h-2zM376 98h1v2h-3v-1h2zM27 99h2v1h1v3h2v1h1v1h3v-3h-3v-2h-1v-1h-2v-1h-4v2h1zM138 99h1v2h-1zM297 99h1v2h1v1h-2zM407 99h2v1h1v-2h-4v1h-2v1h-1v3h-3v2h4v-2h2v-3h1zM149 101h2v1h-2zM285 101h2v2h-1v-1h-1zM125 102h4v1h-4zM153 102h4v2h-1v-1h-3zM283 102h1v1h1v2h-3v-2h1zM322 102h4v1h2v2h-4v1h-1v1h-3v2h3v1h-1v2h-11v-2h2v-1h1v-2h3v-1h1v3h1v-3h3v-1h-2v-2h2zM136 103h1v1h1v3h1v2h-1v1h-1v-3h-1zM147 103h2v1h-2zM170 103h1v2h-1zM273 103h6v2h3v1h-4v-2h-5zM309 103h2v2h-2zM6 104h2v1h-2zM78 104h3v-1h-3zM89 104h1v1h3v2h1v2h1v1h-2v-1h-1v-3h-3zM108 104h2v1h-2zM122 104h1v2h1v4h-1v2h-3v-2h2v-1h-3v-2h3v-1h-2v-1h2zM126 104h3v2h-2v-1h-1zM130 104h1v1h2v2h1v2h-2v3h-5v-2h-2v-1h1v-3h1v3h2v-3h1zM141 104h2v1h-2zM289 104h2v1h-2zM293 104h3v1h-3zM332 104h6v1h-1v2h-2v-1h-1v-1h-2zM428 104h2v1h-2zM5 105h1v2h-1zM160 105h3v1h2v1h2v2h3v3h-2v-2h-3v-1h-1v-2h-4zM306 105h3v2h-3zM430 105h1v2h-1zM80 106h2v-1h-2zM112 106h2v1h-2zM199 106h1v3h-1zM270 106h2v1h-2zM379 106h3v1h-3zM417 106h2v1h-2zM11 107h2v2h-2zM14 107h5v3h-3v2h-2zM63 107h1v2h-1zM257 107h1v2h-1zM268 107h1v2h-1zM276 107h1v2h-1zM302 107h3v2h-2v1h-1zM324 107h1v2h-1zM371 107h1v2h1v1h-2zM421 107h1v5h-1zM423 107h2v2h-2zM114 109h3v1h-1v2h-2zM200 109h1v1h1v2h-2zM235 109h2v3h-3v-2h1zM246 109h1v-2h-1zM251 109h1v-2h-1zM264 109h2v1h-1v2h-1zM325 109h3v1h-3zM367 109h1v3h-1zM9 110h1v2h-1zM11 110h2v2h-2zM19 110h2v2h-2zM22 110h2v2h-2zM92 110h1v2h-1zM117 110h1v2h-1zM140 110h1v2h-1zM270 110h1v2h-1zM277 110h1v2h-1zM299 110h3v2h-3zM323 110h1v2h-1zM377 110h2v2h-2zM410 110h1v2h-1zM423 110h2v2h-2zM426 110h1v2h-1z"></path>
+              <path fill="#26252b" d="M272 12h3v1h3v4h2v-1h4v2h1v1h2v1h2v1h1v1h1v1h2v1h-3v1h-2v1h-1v-1h-1v-1h-1v-1h-1v-2h-1v-1h-1v-1h-2v1h-1v2h3v2h-3v-1h-2v-5h-1v-1h-1v-2h-3zM159 13h2v1h-1v1h-1v3h-1v1h1v1h-1v1h1v1h-1v2h-1v13h1v2h-1v1h-1v-3h-3v-9h1v-8h2v-1h-2v1h-2v2h-1v3h-2v1h-1v-1h-1v3h-2v1h-1v-1h-1v-1h-2v-1h-2v-1h1v-1h4v-1h2v-1h1v-1h4v-2h1v-1h1v-2h1v-1h3v-1h2zM166 15h1v1h-1zM287 23h2v-1h-2zM293 24h4v1h-1v1h2v3h1v2h1v2h2v1h2v2h-4v1h2v1h1v1h-3v2h-1v-2h-1v3h4v-1h1v-2h1v1h1v1h1v4h1v2h-1v2h-1v-2h-1v1h-1v1h-1v1h1v3h-1v-2h-2v-1h-1v-1h-1v-2h-2v-5h1v-1h-2v-1h-1v1h-2v-9h-1v-1h1v-2h1v-1h-1v-2h1v1h2v-2h-2zM279 25h5v2h-1v8h-1v4h-4v-1h-1v-1h2zM137 26h1v1h1v2h1v1h-1v2h-2v1h2v-1h1v-1h3v1h-2v2h2v-1h2v1h-1v8h-2v-1h-1v3h-1v-3h-1v-1h-1v-2h-1v1h-1v-1h-2v-1h-1v2h-1v-3h1v-1h3v-1h-2v-1h2v-2h1v-2h1v-1h-2v-1h1zM131 28h1v1h-1zM134 28h2v2h-2zM145 30h1v2h-1zM300 30h2v1h-2zM305 36h1v1h-1zM118 37h1v5h-1zM130 39h1v2h-1zM307 39h2v1h-2zM316 39h2v3h-1v-1h-1zM127 40h2v1h-2zM277 40h3v3h-1v2h-1v3h-1v5h-1v5h1v1h-2v-3h-3v-1h-2v-1h2v-1h-1v-2h1v-3h1v1h2v-1h-2v-1h3v-1h-1v-4h1v-1h1zM125 41h1v1h-1zM156 41h1v1h1v1h2v-1h1v3h2v1h-2v1h2v2h1v4h1v1h1v2h-2v1h-6v-1h2v-5h-2v-6h-1v-2h-1zM310 41h1v2h-1zM330 41h2v1h-2zM130 42h1v1h3v1h2v1h1v-2h2v2h1v2h-1v1h-1v2h-1v1h-1v1h-3v1h-1v-1h-1v-1h3v-1h2v-2h-2v2h-1v-2h-1v1h-2v1h-1v-1h-2v-4h2v-1h1zM94 44h4v1h-4zM112 44h4v1h-2v1h-1v2h-1v1h-2v-1h1v-2h1zM320 44h2v2h-2zM312 45h1v1h1v1h-2zM318 45h1v1h-1zM340 45h2v5h-2v-1h1v-2h-1zM132 46h2v-1h-2zM78 47h8v1h-8zM118 47h2v1h-2zM325 48h4v1h1v3h1v1h1v1h2v1h-3v1h-1v-2h-2v-2h1v-2h-1v-1h-3zM107 49h3v1h-2v2h2v2h-3v2h-3v3h-2v2h-1v-7h3v-1h1v-1h1v-2h1zM72 50h2v3h-2zM98 51h1v2h-1zM304 51h2v1h1v2h-1v-1h-2zM318 51h2v2h2v2h-2v-1h-2v1h-1v2h-1v-4h3v-1h-1zM337 51h1v2h-1zM362 51h2v2h-2zM139 52h1v3h-1zM141 52h8v3h-8zM296 52h1v1h-1zM295 53h1v2h-1zM309 53h1v1h-1zM360 53h2v1h-1v1h1v1h-2zM129 54h4v2h-4zM153 54h1v1h-1zM282 54h1v2h-1v1h-2v-2h2zM304 54h1v2h-1zM338 54h2v1h-2zM110 55h1v1h-1zM114 56h2v3h-2zM141 56h4v1h-4zM147 56h3v2h-1v-1h-2zM168 56h3v1h-3zM265 56h3v1h-2v1h-1zM331 56h3v1h-3zM337 56h1v2h-1zM53 57h1v1h-1zM105 57h1v2h-1zM120 57h2v1h-2zM286 57h3v1h-3zM296 57h1v1h-1zM311 57h5v1h-5zM94 58h1v4h3v2h1v3h1v1h1v1h1v3h2v1h-2v2h2v1h-2v1h-3v3h-1v-2h-2v3h-3v1h-1v1h-3v-1h-1v-1h-1v-3h-1v-1h-2v-1h2v-1h1v-1h-4v-4h-1v-4h2v-2h2v-3h1v1h3v-1h2v1h1v-1h1zM111 58h2v1h-1v1h-1zM262 58h1v3h-1zM282 58h1v1h-1zM300 58h2v1h-2zM317 58h2v1h-2zM322 58h3v1h-3zM160 59h1v3h-1zM264 59h2v2h2v1h-3v-1h-1zM310 59h1v1h-1zM40 60h1v1h-1zM316 60h2v1h-2zM332 60h3v2h-1v1h-3v-1h1zM341 60h3v1h3v2h2v-2h1v3h4v3h-5v2h5v1h-1v3h1v1h-4v-3h-1v4h1v1h2v1h-2v1h-1v3h-1v1h-1v1h-3v-1h-1v-1h-3v-3h-2v2h-1v-3h-3v-1h-2v-1h2v-2h-2v-1h2v-3h2v-2h1v-1h1v-5h3zM382 60h1v3h-3v-1h2zM102 61h2v2h-2zM170 61h1v2h-1zM56 62h1v1h-1zM110 62h2v1h-2zM325 62h4v1h-4zM336 62h1v4h-2v-2h1zM40 63h1v3h1v-2h1v3h-3zM104 63h1v2h-1zM158 63h1v1h-1zM171 63h1v1h1v2h-1v-1h-1zM263 63h2v1h-1v2h-1v3h-2v-3h1v-1h1zM271 63h4v1h-4zM101 64h1v2h-1zM160 64h4v1h-1v1h-3zM378 64h1v2h-1zM132 65h1v2h-1zM259 65h2v1h-2zM280 65h2v1h-2zM330 65h1v2h1v1h-1v5h-1v2h-4v-2h-3v-1h-3v-3h2v1h2v2h1v-2h1v-1h2v-1h1v-1h1zM77 66h3v1h-2v4h2v3h2v2h1v4h1v3h2v2h-4v2h-1v-2h-1v-1h-2v3h-2v1h-1v-5h-1v1h-3v1h1v2h-1v1h-2v-1h1v-2h-1v-1h1v-2h1v-1h-1v-1h-1v-2h1v-2h-1v-1h-4v-1h-1v2h-2v-1h1v-5h2v-1h3v1h3v-1h-1v-2h1v1h4v-1h1v1h1zM102 66h2v1h-2zM152 66h1v1h-1zM283 66h1v1h-1zM104 67h2v2h1v-1h1v2h2v-1h3v1h1v2h-1v1h-1v1h-1v-1h-1v2h-4v-5h-2zM174 67h1v3h-1zM358 67h4v1h2v1h1v1h2v-1h4v1h1v1h-2v2h3v2h1v1h-2v-2h-1v1h-4v1h-1v2h1v2h-1v1h-1v1h1v2h1v1h-1v2h1v1h-2v-1h-1v-2h1v-1h-3v-1h-1v5h-1v-1h-2v-3h-2v1h-1v2h-1v-2h-4v-2h2v-3h1v-4h1v-2h2v-5h2zM365 67h1v2h-1zM29 68h1v1h-1zM84 68h3v-1h-3zM130 68h1v5h1v7h-1v-4h-4v2h3v4h-1v2h-4v4h-1v-1h-1v1h-1v4h-3v3h1v-1h2v2h1v6h2v1h4v1h-3v1h1v1h-1v3h-1v1h2v2h-4v-2h1v-4h-1v-2h-1v1h-2v1h2v1h-3v2h3v1h-2v2h-2v-2h-1v-1h-7v-2h-3v-2h-1v-1h-1v-1h-1v-1h-3v-2h1v-1h-1v-1h-1v2h-1v-1h-1v1h-2v-1h-1v-1h-1v-2h-4v2h2v1h1v3h1v2h1v2h1v6h-3v-2h2v-1h-1v-2h-1v-2h-3v-1h-1v-2h3v-2h-2v-1h-1v-1h-1v-1h1v-1h-1v-3h-1v-1h1v-1h2v1h3v-1h1v-2h2v-1h5v-1h4v-3h1v1h1v-2h3v-1h2v-1h2v-1h3v-1h1v-2h2v-1h2v-1h2v-1h1v-1h2v1h2v1h1zM119 69h3v3h-2v1h-1zM157 69h1v1h-1zM260 69h1v1h1v1h-2zM279 69h3v1h1v1h3v2h1v1h-3v-2h-2v-1h-3zM304 69h1v2h4v-2h1v3h1v2h1v1h2v1h2v1h2v2h1v1h4v1h1v1h2v1h3v2h1v-1h1v3h4v1h5v1h2v2h1v1h3v-1h2v1h1v1h-1v3h-1v1h1v1h-1v1h-1v1h-2v3h-1v-4h1v-1h2v-2h-4v2h-1v1h-1v1h-2v-1h-1v1h-1v-2h-1v1h-1v1h1v2h3v2h-6v1h2v1h1v1h1v2h-2v1h-2v2h-1v-2h-3v-1h-3v-2h-1v2h1v1h3v2h-4v-2h-1v-1h-3v-2h3v-1h1v-1h4v-2h-2v-1h-4v1h-2v2h2v1h-3v3h-1v-3h-1v1h-3v2h-1v1h-1v-4h-1v1h-2v-2h2v-2h1v-1h1v-6h1v-2h2v1h1v-3h-3v-4h-1v-1h-1v1h-1v-4h-4v-2h-1v-4h3v-2h-4v4h-1v-7h2v-1h-2v1h-6v-2h2v1h2v-1h-2v-1h4zM32 70h3v1h-3zM40 70h1v1h-1zM153 70h1v2h-1zM389 70h1v3h-1zM35 71h2v2h-1v1h-1zM259 71h1v1h1v1h-3v-1h1zM150 72h1v2h-2v-1h1zM314 72h2v1h-2zM54 73h5v3h-1v-1h-1v2h1v1h-2v-3h-2zM68 73h2v-2h-2zM84 73h2v-2h-2zM319 73h3v1h-3zM377 73h2v1h3v1h-2v3h-2v-1h1v-2h-1v1h-1zM399 73h1v2h-1zM141 74h2v1h-2zM154 74h3v1h1v2h1v1h1v1h1v1h2v1h-2v1h2v3h1v1h-3v1h-2v1h-1v-2h-4v-1h-1v-2h-1v2h1v1h-8v1h-1v-4h1v2h1v-2h-1v-1h1v-1h1v1h2v-2h1v-2h2v-3h2zM177 74h1v3h-1zM258 74h1v3h-1zM279 74h3v1h2v3h2v2h1v2h2v-1h1v1h1v1h-1v2h1v-2h1v4h-1v-1h-8v-1h1v-2h-1v2h-1v1h-4v2h-1v-1h-2v-1h-3v-1h1v-3h2v-1h-2v-1h2v-1h1v-1h1v-1h1v-2h1zM293 74h2v1h-2zM307 74h-1v1h1zM307 74h2v-1h-2zM322 74h1v2h-3v-1h2zM48 75h3v1h-3zM114 75h2v1h-2zM145 75h1v4h-2v1h-1v-2h2zM290 75h1v3h2v2h-1v-1h-2zM385 75h3v1h-3zM389 75h1v1h-1zM35 76h2v2h-1v2h1v-2h1v2h2v1h-4v1h-1v-1h-5v1h-1v-2h4v-2h2zM43 76h2v1h-2zM64 76h1v1h1v1h-1v4h-1zM136 76h2v4h-1v-2h-1zM371 76h1v6h-1v-4h-1v-1h1zM392 76h1v1h-1zM399 76h2v2h2v2h4v2h-1v-1h-5v1h-1v-1h-4v-1h2v-2h1v2h1v-2h-1zM47 77h1v1h-1zM72 77h2v-1h-2zM111 77h1v2h-1zM324 77h1v2h-1zM362 77h2v-1h-2zM388 77h1v1h-1zM59 78h1v3h-1zM66 78h2v2h-2zM102 78h2v2h-2zM332 78h2v2h-2zM368 78h2v2h-2zM376 78h1v3h-1zM108 79h2v1h-2zM326 79h2v1h-2zM54 80h2v1h-2zM81 80h1v-2h-1zM127 80h2v-1h-2zM134 80h2v1h-2zM181 80h1v3h-1zM254 80h1v3h-1zM300 80h2v1h-2zM307 80h2v-1h-2zM354 80h1v-2h-1zM380 80h2v1h-2zM46 81h1v2h-1zM104 81h1v1h-1zM154 81h2v-1h-2zM280 81h2v-1h-2zM331 81h1v1h-1zM389 81h1v2h-1zM65 82h1v3h-1zM72 82h2v-1h-2zM95 82h1v1h2v2h-4v2h-2v-3h3zM137 82h1v1h-1zM183 82h1v4h-1zM252 82h1v4h-1zM340 82h1v2h3v3h-2v-2h-4v-2h2zM362 82h2v-1h-2zM370 82h1v3h-1zM22 83h2v1h2v1h-5v-1h1zM33 83h2v1h-2zM166 83h1v4h4v-1h2v1h1v2h2v2h-2v-1h-3v1h-3v4h-1v-1h-1v-1h1v-3h3v-1h-2v-1h-2v-2h-1v-1h1zM269 83h1v2h1v1h-1v2h-2v1h-2v1h3v3h1v1h-1v1h-1v-4h-3v-1h-3v1h-2v-2h2v-2h1v-1h2v1h4zM401 83h2v1h-2zM412 83h2v1h1v1h-5v-1h2zM48 84h3v3h-3zM60 84h2v3h-2zM89 84h1v3h-1zM136 84h2v2h-1v1h-1v1h-2v1h-4v-1h1v-1h2v-1h3zM298 84h2v2h3v1h2v1h1v1h-4v-1h-2v-1h-1v-1h-1zM346 84h1v5h-1v-1h-2v-1h2zM374 84h2v3h-2zM385 84h3v3h-3zM37 85h1v2h-1zM66 85h2v3h-2zM147 85h2v-2h-2zM156 85h2v-2h-2zM160 85h1v-2h-1zM168 85h2v1h-2zM266 85h2v1h-2zM275 85h1v-2h-1zM278 85h2v-2h-2zM287 85h2v-2h-2zM368 85h2v3h-2zM398 85h1v2h-1zM185 86h1v1h2v1h-1v1h-2zM250 86h1v3h-2v-1h-1v-1h2zM84 87h4v3h-4zM90 87h2v1h-2zM153 87h4v2h-4zM161 87h2v4h-2zM273 87h2v4h-2zM279 87h4v2h-4zM349 87h3v3h-4v-2h1zM36 88h2v1h-2zM49 88h3v1h-1v1h-2zM56 88h2v1h2v1h-2v2h-1v-1h-1zM114 88h2v-1h-2zM146 88h1v5h-1zM289 88h1v5h-1zM320 88h2v-1h-2zM378 88h2v3h-1v1h-1v-2h-2v-1h2zM384 88h3v2h-2v-1h-1zM398 88h2v1h-2zM20 89h2v1h2v1h2v2h-1v3h-1v-1h-2v1h-1v2h3v-1h1v2h-5v-1h-1v-1h-3v-1h3v-6h1zM63 89h2v2h-1v-1h-1zM66 89h2v1h-2zM125 89h1v1h-1zM152 89h1v2h-1zM283 89h1v2h-1zM310 89h1v1h-1zM368 89h2v1h-2zM371 89h2v1h-1v1h-1zM414 89h2v1h1v6h3v1h-3v1h-1v1h-5v-2h1v1h3v-2h-1v-1h-2v1h-1v-3h-1v-2h2v-1h2zM90 90h2v1h-2zM107 90h4v-2h-1v1h-3zM325 90h4v-1h-3v-1h-1zM344 90h2v1h-2zM78 91h2v1h-2zM124 91h1v3h-1zM129 91h1v3h-1zM131 91h1v1h2v3h2v1h-3v-1h-2zM153 91h1v2h3v1h1v1h-4v-1h-1zM160 91h1v2h-1zM165 91h1v2h-1zM172 91h1v2h-1zM176 91h1v2h-1zM188 91h1v2h1v2h-1v-1h-1zM247 91h1v3h-1v1h-1v-2h1zM259 91h1v2h-1zM263 91h1v2h-1zM270 91h1v2h-1zM275 91h1v2h-1zM282 91h1v3h-1v1h-4v-1h1v-1h3zM304 91h1v4h-2v1h-3v-1h2v-3h2zM306 91h1v3h-1zM311 91h1v3h-1zM356 91h2v1h-2zM30 92h1v1h-1zM76 92h1v1h-1zM114 92h2v2h1v-2h-1v-1h-2zM320 92h-1v2h1zM320 92h2v-1h-2zM359 92h1v1h-1zM405 92h1v1h-1zM11 93h2v4h-2zM70 93h1v2h1v-2h2v3h-4zM75 93h1v2h-1zM82 93h2v2h-2zM178 93h1v1h2v1h1v1h3v1h-2v2h-5v2h-1v-2h-2v-1h2v-1h1v1h1v-1h1v1h2v-1h-1v-1h-2v-1h-3v2h-1v-2h-1v-1h4zM257 93h1v1h4v1h-1v2h-1v-2h-3v1h-2v1h-1v1h2v-1h1v1h1v-1h1v1h2v1h-2v2h-1v-2h-5v-2h-2v-1h3v-1h1v-1h2zM352 93h2v2h-2zM360 93h1v2h-1zM362 93h2v2h1v-2h1v3h-4zM423 93h2v4h-2zM110 94h-2v1h2zM110 94h1v-2h-1zM325 94h1v1h2v-1h-2v-2h-1zM84 95h3v1h-3zM102 95h2v-2h-2zM126 95h4v2h-1v-1h-3zM158 95h1v1h2v1h-3zM161 95h2v1h-2zM273 95h2v1h-2zM277 95h1v2h-3v-1h2zM307 95h3v1h-3zM332 95h2v-2h-2zM349 95h3v1h-3zM68 96h1v1h-1zM77 96h3v2h-3zM136 96h7v1h-7zM154 96h3v1h-1v1h-2zM279 96h3v2h-2v-1h-1zM293 96h7v1h-7zM306 96h1v1h-1zM356 96h3v2h-3zM367 96h1v1h-1zM10 97h1v2h-1zM37 97h3v1h-3zM84 97h2v1h-2zM96 97h2v-1h-2zM101 97h3v-1h-3zM132 97h1v1h-1zM165 97h1v4h2v1h3v1h-1v1h-2v-1h-1v-1h-2v-1h-4v-2h-1v-1h3v1h1v-1h1zM185 97h1v1h2v1h2v2h1v1h1v2h1v1h1v1h1v1h-3v-2h-1v1h-1v1h-1v-1h-1v-4h-2v1h1v3h-1v-1h-3v-1h1v-2h1v-1h-1v-3h1zM250 97h1v1h1v3h-1v2h-3v2h-1v-2h-2v-2h1v-2h2v-1h2zM270 97h1v1h1v1h1v-1h3v1h-1v2h-4v2h-2v1h-1v1h-3v-1h-1v1h-2v1h-1v1h-2v3h-2v2h-3v-2h1v-1h-1v-2h-1v-2h2v-2h1v1h2v1h1v-1h1v-1h3v-1h1v-1h-1v-2h2v3h3v-1h2zM332 97h3v-1h-3zM338 97h2v-1h-2zM350 97h2v1h-2zM396 97h3v1h-3zM425 97h1v2h-1zM26 98h4v1h2v1h-3v-1h-2v1h-1zM60 98h2v1h-2zM105 98h2v-1h-2zM120 98h2v-1h-2zM167 98h3v3h-2v-2h-1zM266 98h3v1h-1v2h-2zM314 98h2v-1h-2zM329 98h2v-1h-2zM374 98h2v1h-2zM406 98h4v2h-1v-1h-2v1h-3v-1h2zM9 99h1v3h-1zM112 99h2v-1h-2zM149 99h1v2h-1zM171 99h2v2h-1v1h-1zM286 99h1v2h-1zM322 99h2v-1h-2zM426 99h1v3h-1zM32 100h1v2h3v1h-6v-1h2zM403 100h1v2h2v1h-2v2h-4v-2h3zM141 101h2v1h-2zM151 101h2v1h-2zM241 101h1v3h-1v1h-1v-2h1zM283 101h2v2h-1v-1h-1zM293 101h2v1h-2zM11 102h2v2h1v8h-1v-2h-2v2h-1v-8h1zM173 102h2v1h-1v1h-1zM273 102h3v1h-3zM422 102h1v2h3v8h-1v-2h-2v2h-1zM78 103h3v1h-3zM149 103h1v1h-1zM157 103h4v2h-1v1h-2v-1h-1zM171 103h1v1h1v1h-2zM244 103h1v2h-1zM252 103h1v2h-2v-1h1zM33 104h2v1h-2zM129 104h1v2h-1zM338 104h5v2h-1v1h-1v-1h-4v-1h1zM364 104h3v1h-1v1h2v3h-1v3h-2v-6h-1zM80 105h2v1h-2zM108 105h2v-1h-2zM152 105h1v1h-1zM239 105h1v2h-1v2h-4v-2h3v-1h1zM242 105h2v1h-1v1h-1zM270 105h2v1h-2zM316 105h-2v1h2zM316 105h2v-1h-2zM11 106h2v-1h-2zM127 106h2v3h-2zM173 106h1v1h1v2h-2zM185 106h1v3h-1zM197 106h2v3h1v3h-2v-3h-1zM269 106h1v1h-1zM272 106h1v1h-1zM276 106h2v1h-2zM289 106h1v1h-1zM423 106h2v-1h-2zM112 107h2v-1h-2zM141 107h2v2h-2zM241 107h1v2h-1zM246 107h1v2h-1zM251 107h1v2h-1zM266 107h2v3h-2zM305 107h4v2h-2v1h-4v-1h2zM340 107h1v3h1v2h-2zM419 107h2v5h-6v-2h5v-1h-1zM11 109h2v-2h-2zM19 109h3v3h-1v-2h-2zM24 109h1v1h1v2h-2zM132 109h2v3h-2zM158 109h3v1h-3zM192 109h1v1h1v2h-2zM240 109h1v3h-1zM257 109h1v-2h-1zM279 109h1v1h-1zM423 109h2v-2h-2zM8 110h1v2h-1zM116 110h1v2h-1zM137 110h1v2h-1zM143 110h1v2h-1zM170 110h3v2h-3zM176 110h1v2h-1zM251 110h1v2h-1zM263 110h1v2h-1zM265 110h1v2h-1zM276 110h1v2h-1zM284 110h1v2h-1zM302 110h1v2h-1zM309 110h2v2h-2zM322 110h1v2h-1zM427 110h1v2h-1z"></path>
+              <path fill="#313037" d="M166 14h1v1h-1zM152 17h1v1h-1zM151 18h1v1h-1zM147 19h2v1h1v-1h1v2h-4zM280 19h2v3h-3v-2h1zM287 19h2v1h-2zM152 20h2v8h-1v-1h-2v6h-1v4h-1v-1h-2v3h2v1h-2v1h-1v5h-3v1h1v1h-3v1h-1v1h-1v1h-2v-1h1v-2h1v-1h1v-3h1v-3h1v1h2v-8h1v-2h1v-2h-1v-2h2v-3h1v1h1v-1h4v-3h-1zM145 21h2v1h-1v1h-2v1h-4v-1h3v-1h2zM279 24h5v1h-5zM285 24h1v1h-1zM137 25h2v2h-1v-1h-1zM288 25h1v2h1v2h1v3h1v4h-1v-2h-1v2h-1v-2h-3v-4h-1v-3h1v-1h2zM296 25h2v1h-2zM302 26h1v1h-1zM298 27h1v1h1v3h-1v-2h-1zM133 28h1v1h-1zM136 28h2v1h-1v2h-1v2h-2v2h-1v1h-1v3h-2v-2h1v-4h2v-1h1v-2h2zM283 31h1v6h-2v-2h1zM300 31h2v1h1v2h-1v-1h-2zM152 33h1v2h-1zM304 33h1v1h-1zM304 35h1v4h1v1h-2v-3h-1v-1h1zM123 37h1v3h-1zM153 37h3v6h1v2h1v6h2v5h-1v-1h-1v-1h-1v-1h-1v-3h-2v1h-1v-2h-1v-1h-1v-2h1v-2h1v-1h-1v-1h1v-3h1v-1h-1zM312 37h1v2h-1zM291 38h1v2h-1zM129 39h1v5h-1v1h-2v2h-4v-1h1v-1h1v-2h1v-2h3zM280 39h2v2h-2zM309 39h1v3h-1zM107 40h1v1h-1zM294 40h1v2h1v5h-3v-1h-1v1h-1v-2h-1v-2h1v-1h-1v-1h4zM318 40h1v2h-1zM328 41h1v1h-1zM124 42h1v1h-1zM279 43h1v2h-1zM307 43h2v1h1v1h2v2h-2v1h-1v-1h-2v-2h-1v-1h1zM320 43h2v1h-2zM118 44h1v2h-2v-1h1zM110 45h2v1h-1v2h-1v1h-3v-1h-1v-1h1v-1h3zM120 45h2v1h-2zM278 45h1v1h1v1h-1v1h3v1h1v1h-1v1h-2v2h-1v1h-1v-1h-1v-3h1zM322 45h3v1h3v2h-4v-1h-2zM120 47h2v1h-2zM296 47h2v2h1v1h1v1h2v2h1v-2h1v2h2v1h-6v-2h-1v-1h-2v-3h-1zM313 47h3v1h-3zM77 48h1v1h-1zM94 48h1v3h-3v2h-2v-2h-1v2h-1v-2h-4v-1h8v-1h2zM119 48h1v1h-1zM318 48h1v1h-1zM338 48h2v1h-2zM358 48h1v1h-1zM105 49h2v1h-1v2h-1v1h-1v1h-3v-1h-1v-3h1v1h4zM71 50h1v3h-1zM129 50h1v2h2v1h1v-1h3v-1h1v1h1v1h1v2h-3v-1h-6v-1h-1zM328 50h1v2h-1zM330 50h1v1h1v2h-1v-1h-1zM337 50h1v1h-1zM343 50h3v1h-3zM347 50h6v1h-6zM364 50h1v1h-1zM112 52h1v1h-1zM117 52h2v3h1v3h-4v-4h1zM149 52h1v2h-1zM95 53h1v2h-1v1h-1v-1h-1v-1h2zM111 53h1v2h-1zM276 53h1v2h-1zM292 53h3v2h-5v-1h2zM296 53h1v4h-8v-1h7zM298 53h1v2h-1zM332 53h2v1h-2zM362 53h2v2h-3v-1h1zM75 54h1v2h-1zM154 54h2v2h-2zM322 54h1v1h1v1h-1v2h-1zM56 55h1v1h-1zM113 55h1v4h-1zM317 55h2v1h1v4h-1v-2h-3v-1h1zM338 55h3v2h-1v-1h-2zM65 56h5v1h4v-1h1v5h1v5h1v2h-1v-1h-1v1h-4v-1h-1v2h1v1h-3v-1h-3v1h-2v1h-1v-4h-3v-5h-1v-2h2v-2h2v-1h3zM368 56h2v1h1v1h-3zM88 57h1v3h-1zM96 57h2v1h-2zM266 57h3v1h-3zM305 57h6v1h-6zM364 57h1v3h1v-2h2v2h2v3h-2v1h-2v-1h1v-1h-1v-1h-2v2h1v1h-3v2h2v1h1v2h-1v-1h-2v-1h-3v-5h1v-1h1v-1h1v-2h2zM383 57h1v1h-1zM53 58h1v6h2v2h-2v2h2v-1h1v4h1v2h-4v1h-3v1h-3v-1h-1v-3h-1v-1h1v-3h-1v-3h1v-2h6zM80 58h1v2h1v1h-2zM92 58h2v3h-1v-1h-1zM95 58h1v3h3v1h1v5h-1v-3h-1v-2h-3zM124 58h2v2h-2v1h-2v-1h1v-1h1zM167 58h1v1h-1zM270 58h1v1h-1zM303 58h1v1h-1zM337 58h1v8h-1v-4h-1v-1h1zM340 58h2v2h-1v1h-1zM371 58h1v2h-1zM373 58h1v2h3v1h-4zM382 58h1v2h-1zM108 59h2v1h-2zM163 59h1v2h-1zM166 59h1v2h-1zM275 59h1v2h-1zM89 60h3v1h-2v1h-2v-1h1zM318 60h1v1h-1zM168 61h2v2h1v2h1v1h1v1h1v3h1v2h1v2h1v3h1v1h1v1h1v1h1v3h2v3h1v1h1v2h2v2h1v3h1v1h2v3h2v1h1v3h1v2h1v1h-1v1h-1v-1h-1v-1h-1v-2h-1v-1h-1v-2h-2v-1h-2v-1h-1v-6h1v-1h-4v-2h-1v-1h-2v1h1v1h1v1h1v3h1v1h1v2h-2v-1h-1v-1h-2v-1h-2v-2h-1v-2h-2v-2h-1v-1h-2v1h-4v-4h-1v2h-1v1h-1v-1h-1v-2h2v-1h-1v-1h-1v-1h-2v-1h-1v-1h-1v-1h-1v-2h-1v-2h1v-1h2v-1h3v1h2v3h1v2h2v2h3v1h2v2h1v1h2v2h2v1h2v-1h-1v-3h-2v-3h-1v2h-1v-3h-1v-5h-2v-1h1v-1h-1v-1h-4v-1h2v-2h-5v-2h1v-3h2zM319 61h1v1h-1zM328 61h1v1h-1zM107 62h3v1h-3zM265 62h3v5h-2v-1h-1v1h-1v2h-1v-3h1v-2h1zM347 62h2v1h-2zM78 63h2v3h-2zM82 63h4v1h-2v2h-2zM102 63h2v2h1v2h-1v-1h-2zM331 63h3v3h-2v1h-1zM157 64h1v1h-1zM273 64h3v1h1v1h-1v1h-1v-1h-2zM278 64h1v1h-1zM368 64h2v2h-2zM393 64h2v2h-2zM156 65h1v1h-1zM158 65h2v1h-1v3h-1zM52 66h1v-2h-1zM80 66h1v1h-1zM160 66h1v1h-1zM335 66h2v1h-1v2h-2v-1h1zM355 66h3v1h-3zM367 66h1v1h2v1h-2v1h-1v1h-2v-1h1v-2h1zM33 67h2v1h-2zM84 67h3v1h-3zM151 67h1v2h-1zM154 67h2v3h-3v-1h1zM268 67h1v2h-1zM279 67h1v2h-1zM349 67h4v2h-4zM394 67h1v2h-1zM401 67h2v1h-2zM38 68h2v1h-2zM45 68h1v1h-1zM81 68h1v1h-1zM261 69h2v3h-1v6h-1v3h-1v-2h-1v3h-2v3h-1v1h2v-1h2v-2h2v-1h1v-2h2v-1h3v-2h2v-2h1v-2h2v-3h3v2h3v3h-1v2h-1v1h-1v1h-1v1h-2v1h-1v1h-1v1h2v2h-1v1h-1v-1h-1v-2h-1v4h-4v-1h-2v1h-1v2h-2v2h-1v2h-2v1h-2v1h-1v1h-2v-2h1v-1h1v-3h1v-1h1v-1h1v-1h-2v1h-1v2h-4v1h1v6h-1v1h-2v1h-2v2h-1v2h-1v2h-2v2h-1v2h-1v3h-3v-3h2v-2h1v-2h1v-1h1v-5h1v-1h2v-3h2v-1h1v-3h1v-2h2v-2h1v-1h1v-3h2v-3h1v-1h1v-1h1v-1h1v-3h1v-1h1v-1h-1v-1h2v-1h-1zM278 69h1v1h-1zM378 69h1v2h4v2h2v-3h2v5h-2v-1h-6v-1h-1zM400 69h3v2h2v3h2v2h2v1h2v3h1v2h2v1h-2v1h-5v-4h-4v-2h-2v-2h-2v-1h1zM105 70h1v2h-1zM266 70h2v1h-2zM372 70h2v1h-1v2h-3v-2h2zM30 71h5v3h1v1h1v1h-2v2h-2v2h-4v4h-5v-1h-2v-1h2v-2h1v-3h2v-1h2v-3h1zM147 71h2v1h-2zM314 71h2v1h-2zM349 71h1v3h3v2h-3v-1h-1zM283 72h1v1h-1zM290 72h1v1h-1zM316 72h2v1h1v1h-1v1h-1v-2h-1zM144 73h1v1h-1zM291 73h1v1h-1zM373 73h1v1h2v1h-3zM390 73h2v1h-2zM410 73h2v1h-2zM60 74h3v1h-3zM83 74h4v1h-1v1h-3zM118 74h1v1h-1zM147 74h4v1h-2v2h-2zM287 74h2v3h-2zM113 75h1v1h-1zM140 75h1v1h-1zM295 75h1v1h-1zM393 75h1v1h-1zM46 76h1v1h-1zM63 76h1v5h-1zM372 76h1v5h-1zM389 76h1v1h-1zM146 77h1v1h-1zM150 77h2v1h-2zM284 77h2v1h-2zM289 77h1v1h-1zM45 78h1v2h-1zM47 78h1v2h-1zM107 78h1v2h-1zM328 78h1v2h-1zM388 78h1v2h-1zM390 78h2v2h-2zM110 79h1v1h-1zM141 79h2v1h-2zM147 79h3v1h-1v1h-3v1h-1v1h-1v2h-1v-3h1v-1h1v-1h2zM286 79h3v1h2v1h1v1h1v3h-1v-2h-1v-1h-1v-1h-3v-1h-1zM293 79h2v1h-2zM325 79h1v1h-1zM86 80h1v1h1v1h1v1h-2v-1h-1zM105 80h1v1h-1zM139 80h1v3h-1v1h-3v-1h2v-1h1zM296 80h1v2h2v1h1v1h-3v-1h-1zM349 80h1v2h-1v1h-2v-1h1v-1h1zM102 81h2v1h-2zM133 81h1v1h-1zM302 81h1v1h-1zM332 81h2v1h-2zM132 82h1v1h-1zM303 82h1v1h-1zM19 83h2v1h-2zM415 83h2v1h-2zM90 84h2v3h-2zM134 84h2v2h-2zM300 84h2v2h-2zM344 84h2v3h-2zM20 85h1v2h-1zM415 85h1v2h-1zM145 86h8v3h-1v2h1v3h1v1h4v2h2v2h1v2h4v1h2v1h1v1h2v1h3v4h2v1h1v2h-3v-2h-3v-1h-3v-2h-2v-1h-2v-1h-2v-3h-1v-1h-6v-2h-1v-1h-2v-1h-2v2h-2v-3h-3v1h-1v-2h2v-1h1v-1h1v-5h-1v-1h-1zM161 86h3v1h-3zM168 86h2v-1h-2zM266 86h2v-1h-2zM272 86h3v1h-3zM283 86h8v1h-1v1h-1v5h1v1h1v1h2v2h-1v-1h-3v3h-2v-2h-2v1h-2v1h-1v2h-6v1h-3v2h-1v1h-2v1h-1v-1h-1v-1h1v-1h2v-2h4v-2h1v-2h2v-2h4v-1h1v-3h1v-2h-1zM49 87h2v1h-2zM88 87h2v2h-2zM347 87h2v1h-1v1h-1zM385 87h2v1h-2zM15 88h1v1h-1zM420 88h1v1h-1zM25 89h1v1h1v1h-3v-1h1zM82 89h2v2h-4v-1h2zM126 89h1v1h-1zM133 89h1v3h-2v-1h1zM302 89h1v2h1v1h-2zM309 89h1v1h-1zM352 89h2v1h2v1h-4zM410 89h1v1h1v1h-3v-1h1zM27 92h2v1h-2zM72 92h4v1h-1v2h-1v-2h-2zM360 92h4v1h-2v2h-1v-2h-1zM407 92h2v1h-2zM417 92h2v1h-2zM30 93h3v2h-3zM69 93h1v2h-1zM366 93h1v2h-1zM403 93h3v2h-3zM22 95h2v1h1v1h-1v1h-3v-2h1zM412 95h2v1h1v2h-3v-1h-1v-1h1zM37 96h1v1h-1zM66 96h2v1h-2zM90 96h4v2h-4zM342 96h4v2h-4zM368 96h2v1h-2zM398 96h3v1h-3zM62 97h2v2h-2zM144 97h1v1h-1zM156 97h1v-1h-3v2h2zM279 97h1v1h2v-2h-3zM291 97h1v1h-1zM372 97h2v2h-2zM98 99h1v1h2v2h3v1h1v1h1v1h1v2h3v2h4v3h-9v-2h-1v-1h-2v-3h-1v-3h-2v-1h-1zM139 99h1v2h-1zM150 99h1v2h-1zM285 99h1v2h-1zM296 99h1v3h-2v-1h1zM337 99h1v3h-3v-2h2zM30 100h2v2h-2zM404 100h2v2h-2zM140 101h1v1h-1zM153 101h1v1h-1zM282 101h1v2h-1zM151 102h2v1h-2zM276 102h3v1h-3zM338 102h5v2h-5zM423 102h4v1h1v2h-2v-1h-3zM32 103h4v2h-1v-1h-3zM153 103h3v1h-3zM291 103h1v1h-1zM151 104h1v1h-1zM264 104h1v1h1v1h-2v1h-2v2h-1v-3h1v-1h2zM316 104h2v1h-2zM11 105h2v1h-2zM14 105h1v1h4v1h-5zM314 105h2v1h-2zM421 105h1v2h-1zM423 105h2v1h-2zM156 106h2v1h-2zM311 106h1v4h-3v2h-6v-2h4v-1h2v-2h2zM337 106h4v1h-1v5h-2v-2h-4v-1h2v-2h1zM140 107h1v2h-1zM158 107h2v2h-2zM163 107h1v2h-1zM195 107h1v2h2v3h-1v-2h-2zM259 107h1v3h1v2h-2zM270 107h3v3h-1v-1h-1v1h-3v-1h2zM414 107h1v2h2v-2h2v2h1v1h-5v2h-1v-2h-2v-1h2zM4 109h2v1h-2zM8 109h2v1h-2zM22 109h2v1h-2zM96 109h2v1h1v2h-3zM280 109h2v1h-2zM426 109h2v1h-2zM430 109h2v1h-2zM141 110h2v2h-2zM163 110h2v2h-2zM262 110h1v2h-1zM266 110h2v2h-2zM328 110h3v2h-3zM332 110h2v2h-2z"></path>
+              <path fill="#3b3a42" d="M154 19h2v1h-2zM146 20h1v1h-1zM282 21h1v2h1v1h-2zM151 22h2v3h-2zM139 24h1v1h-1zM284 25h3v1h-1v1h-1v3h-1v1h-1v-4h1zM133 26h1v1h-1zM132 27h1v1h-1zM151 27h2v4h-2zM299 27h1v1h-1zM301 27h1v1h-1zM300 28h1v1h-1zM303 28h1v1h-1zM285 30h1v2h-1zM304 31h1v2h-1zM130 34h1v1h-1zM286 34h3v2h1v-2h1v2h1v2h-1v2h1v1h-2v1h1v1h-2v-3h-2v-2h-1zM152 35h1v3h1v1h-1v3h-1zM125 36h1v2h-1v1h-1v-2h1zM147 36h2v1h1v1h-1v1h-2zM310 36h2v3h-1v-1h-1zM282 37h2v1h1v6h1v3h-1v1h-1v1h-2v-1h-3v-1h1v-1h-1v-1h1v-4h2zM305 37h1v1h1v2h2v2h1v1h1v1h1v1h-2v-1h-1v-1h-2v1h-1v-3h-1v-1h1v-1h-1zM316 38h3v2h-1v-1h-2zM117 40h1v3h-2v-1h1zM123 40h1v1h1v1h-2zM147 40h2v2h-2v1h-1v-2h1zM107 41h1v1h-1zM311 41h1v1h1v1h-2zM320 41h2v1h1v3h-1v-2h-3v-1h1zM101 42h1v1h-1zM151 42h1v1h1v1h-1v2h-1zM114 43h2v1h-2zM337 44h3v1h-2v2h-1zM96 45h2v2h-2zM105 46h2v1h-1v1h1v1h-2v2h-4v-1h-1v1h-2v-1h1v-1h1v-2h5zM119 46h1v1h-1zM143 46h2v2h-1v-1h-1zM292 46h1v1h3v1h1v3h-1v-1h-1v-1h-2v-1h-1zM319 46h1v1h-1zM328 46h1v1h7v7h-1v2h1v4h-2v-7h-2v-2h-1v-1h-1v-1h-1v-1h-1zM86 47h1v1h-1zM93 47h1v1h-1zM317 47h1v1h-1zM320 47h2v1h-2zM117 48h1v1h-1zM141 48h3v1h-3zM316 48h1v5h-1zM89 49h3v1h-3zM113 49h1v2h-1zM337 49h1v1h-1zM342 49h5v2h6v2h3v1h3v2h-3v5h-1v5h-1v-2h-4v-3h-1v1h-2v-1h-3v-1h-2v-2h-2v3h-2v-5h2v1h1v-2h-1v-5h2zM70 50h1v1h-1zM83 50h1v1h4v2h1v-2h1v2h2v-2h3v3h-2v1h1v1h1v-1h3v2h-2v1h-4v2h-3v-3h-1v3h1v1h-1v1h-1v-1h-1v2h-4v3h-1v-5h1v-1h-1v-2h-3v-1h2v-1h-2v-2h2v-1h3zM154 50h2v3h1v1h1v1h1v1h-3v-2h-6v-2h1v1h3zM137 51h3v1h-1v1h-1v-1h-1zM280 51h2v2h-2zM298 51h1v1h1v3h-1v-2h-1v2h-1v-3h1zM343 51h3v-1h-3zM318 52h1v1h-1zM323 52h1v1h-1zM71 53h5v1h-2v3h-4v-1h-5v1h-1v-2h7zM100 53h1v4h-1zM126 53h1v1h-1zM277 53h1v1h1v-1h1v3h-4v-1h1zM322 53h1v1h-1zM286 54h4v1h-3v1h2v1h-3v-1h-3v-1h3zM305 54h4v1h-1v1h-3zM318 54h2v1h2v4h-2v-3h-1v-1h-1zM364 54h1v1h5v1h-2v2h-2v2h-1v-3h-1v1h-2v2h-1v-4h1v-1h2zM54 56h2v1h-2zM112 56h1v2h-1zM304 56h1v3h-1zM323 56h1v2h-1zM370 56h3v1h1v1h-1v3h4v-1h1v1h2v2h-1v1h-2v3h1v1h-2v6h-2v-1h-1v-2h1v-1h-3v-1h-3v-1h2v-1h-2v-1h2v-2h-2v-1h2v-3h-2v-2h3v2h1v-2h-1v-1h-1zM48 57h1v1h-1zM134 57h5v1h-5zM150 57h3v1h-3zM156 57h1v2h-4v-1h3zM279 57h1v1h-1zM297 57h2v1h-2zM300 57h3v1h-3zM59 58h1v2h-1zM77 58h1v2h-1zM96 58h2v3h-2zM126 58h4v1h-4zM131 58h2v1h-2zM165 58h2v1h-2zM268 58h2v3h-1v-2h-1zM311 58h1v1h1v1h-2zM116 59h1v1h5v1h-6zM158 59h1v2h-1zM278 59h1v2h-1zM57 60h1v2h1v2h-1v2h-1zM92 60h1v2h-1zM107 60h3v1h-2v1h-1zM323 60h2v2h-5v-1h3zM328 60h1v1h-1zM358 60h1v1h-1zM78 61h2v2h-2zM112 61h4v1h-4zM364 61h2v1h1v1h-1v1h2v2h-1v1h-3v-1h-2v-2h3v-1h-1zM76 62h1v4h-1zM159 62h4v2h-3v1h-2v-1h1zM268 62h1v1h2v2h-1v1h2v1h-2v2h-1v-2h-1zM272 62h1v1h-1zM276 62h1v1h-1zM383 62h6v1h3v1h-2v3h-1v2h3v1h-3v3h-1v2h-1v-5h-2v3h-2v-2h-4v-2h-1v-1h2v-1h2v-1h1v-2h-1v2h-2v-3h3zM395 62h1v1h-1zM45 63h2v1h-1v4h-1zM54 63h2v1h-2zM399 63h1v3h-1zM37 64h1v2h-1zM52 64h1v2h-1zM157 65h1v2h-4v2h-1v2h-1v1h-2v1h-1v1h-2v-1h-1v-1h3v-1h2v-2h1v-2h1v-1h4zM38 66h2v2h-2zM54 66h2v2h-2zM136 66h1v1h-1zM265 66h1v1h2v3h-2v1h2v1h-3v1h-1v1h-1v3h-1v-5h1v-3h1v-2h1zM278 66h1v1h-1zM59 67h3v4h-3v-1h1v-2h-1zM167 67h3v2h-3zM283 67h2v2h-2zM398 67h1v1h-1zM33 68h2v2h-3v-1h1zM42 68h1v3h-1v2h1v2h2v1h-3v-2h-1v-5h1zM46 68h1v2h-1zM354 68h1v1h-1zM401 68h2v1h-2zM406 68h1v1h-1zM158 69h2v1h1v1h-1v1h-2v1h-1v1h-3v1h-2v2h-2v2h-3v1h-2v1h-1v1h-1v2h-4v-1h1v-2h3v-1h1v-1h2v-1h1v-1h2v-2h2v-2h1v-1h2v-1h3v-1h1zM161 69h2v1h-2zM273 69h3v1h-3zM393 69h5v1h-2v3h-2v2h-1v-1h-1v-3h1zM403 69h1v2h-1zM168 70h4v1h1v1h-1v1h-1v-1h-3zM276 70h1v1h1v1h-2zM62 71h1v3h-3v-1h2zM82 71h1v2h-1zM280 71h2v1h-2zM289 71h1v1h-1zM105 72h1v2h-1zM118 72h1v2h-1v1h-4v-1h2v-1h2zM165 72h1v3h-1zM268 72h5v1h-2v2h-1v-2h-2zM286 72h3v2h-2v-1h-1zM24 73h2v1h-2zM137 73h1v2h-1zM172 73h2v4h-1v-3h-1zM279 73h5v1h2v1h1v2h2v1h1v1h2v1h1v1h3v2h1v1h-4v-2h-1v-1h-1v-1h-2v-1h-3v-2h-2v-2h-2v-1h-3zM405 73h2v1h-2zM318 74h4v1h-4zM26 75h3v1h-2v1h-2v-1h1zM166 75h1v2h-1zM269 75h1v2h-1zM407 75h3v1h1v1h-2v-1h-2zM21 76h1v2h-1zM108 76h2v1h1v2h-3zM139 76h1v2h-1zM144 76h1v2h-1zM291 76h1v2h-1zM326 76h2v3h-3v-2h1zM414 76h1v2h-1zM390 77h2v1h-2zM24 78h1v2h-1zM106 78h1v2h-1zM141 78h2v1h-2zM293 78h3v2h-1v-1h-2zM329 78h1v2h-1zM411 78h1v2h-1zM176 79h1v3h2v4h-1v-3h-1v2h-1v-2h-1v-2h1zM259 79h1v2h1v2h-1v2h-1v-2h-1v3h-1v-4h2zM19 80h2v1h-1v1h2v2h-1v-1h-2zM47 80h2v4h-2zM387 80h2v4h-2zM415 80h2v3h-2v1h-1v-2h2v-1h-1zM99 81h3v1h-3zM138 81h1v1h-1zM334 81h3v1h1v1h-2v-1h-2zM98 82h1v1h-1zM93 83h2v1h-2zM134 83h2v1h-2zM300 83h2v1h-2zM341 83h2v1h-2zM18 84h2v1h-1v2h2v1h3v2h-2v-1h-2v1h-1v3h-3v4h-1v1h-1v1h-1v3h-2v2h-1v5h-2v-7h2v-3h1v-2h2v-6h2v-2h1v-4h2zM130 84h1v2h-1zM305 84h1v2h-1zM416 84h3v1h1v4h1v2h2v6h2v2h1v3h-3v-3h-1v-1h-1v-1h-1v-4h-1v-1h-2v-2h-1v-1h-2v1h-2v-2h3v-1h2v-2h-1zM180 88h2v2h-1v-1h-1zM254 88h2v1h-1v1h-1zM132 89h1v2h-1zM303 89h1v2h-1zM125 90h1v4h-1zM129 90h1v1h-1zM182 90h4v1h-1v5h-1v-2h-1v-1h-1zM250 90h4v3h-1v1h-1v2h-1v-5h-1zM306 90h1v1h-1zM310 90h1v4h-1zM26 91h1v1h-1zM76 91h2v1h-2zM136 91h1v1h-1zM144 91h1v2h-1zM291 91h1v2h-1zM299 91h1v1h-1zM358 91h2v1h-2zM409 91h1v1h-1zM141 93h2v1h-2zM293 93h2v1h-2zM32 95h1v1h-1zM69 95h1v1h-1zM131 95h2v1h1v1h6v1h3v3h-3v-2h-3v-1h-4v-1h-3v-1h1zM303 95h2v1h-1v1h-1v1h-3v1h-4v2h-3v-3h3v-1h6v-1h1zM366 95h1v1h-1zM403 95h1v1h-1zM36 96h1v1h-1zM64 96h2v1h-2zM144 96h3v2h-2v-1h-1zM289 96h3v1h-1v1h-2zM370 96h2v1h-2zM149 97h2v1h2v1h-4zM285 97h2v2h-4v-1h2zM92 98h3v1h1v1h2v2h1v1h2v3h1v3h2v1h1v2h-6v-2h-1v-1h-2v-3h-1v-2h-1v-2h-1v-3h-1zM341 98h3v1h-1v3h-5v-2h2v-1h1zM144 99h2v2h1v2h-2v-1h-2v-1h1zM153 99h1v2h-1zM282 99h1v2h-1zM290 99h2v2h1v1h-2v1h-2v-2h1zM157 101h3v1h1v1h-4zM276 101h3v1h-3zM280 102h2v3h-3v-2h1zM195 103h1v1h-1zM152 104h5v1h1v1h-2v-1h-2v1h-1v-1h-1zM15 105h1v1h-1zM195 105h1v1h1v3h-1v-2h-1zM266 105h3v2h-3v2h-2v1h-2v2h-1v-2h-1v-3h1v2h1v-2h2v-1h2zM276 105h2v1h-2zM426 105h2v4h-2zM140 106h1v1h-1zM158 106h2v1h-2zM419 106h2v1h-2zM5 107h1v2h-1zM19 107h2v2h-2zM160 107h3v2h1v1h-3v-1h-1zM273 107h3v2h-3zM415 107h2v2h-2zM430 107h1v2h-1zM6 109h2v3h-3v-2h1zM282 109h1v1h-1zM284 109h1v1h-1zM428 109h2v1h1v2h-3zM165 110h1v2h-1zM257 110h2v2h-2zM268 110h2v2h-2zM334 110h4v2h-4zM411 110h3v2h-3z"></path>
+              <path fill="#4c4b53" d="M282 20h1v1h-1zM283 21h1v2h-1zM284 23h1v2h-1zM134 26h2v2h-1v-1h-1zM302 28h1v1h-1zM284 30h1v2h1v3h-2zM304 30h2v1h-2zM130 31h2v2h-1v-1h-1zM151 31h2v2h-1v9h-1v-2h-1v-1h1v-4h-1v-2h1zM129 32h1v5h-1v1h-2v2h-1v1h-1v-1h-1v-1h1v-1h1v-3h1v-1h2zM306 32h1v1h-1zM305 34h1v1h-1zM309 35h1v2h-1zM284 36h2v1h-1v1h-1zM307 37h2v1h-2zM310 38h1v3h-1zM113 39h1v1h-1zM117 39h1v1h-1zM312 39h1v2h-1zM108 40h3v1h-1v1h-2zM116 40h1v2h-1zM287 40h2v1h-2zM319 40h3v1h-2v1h-1zM102 42h3v1h-3zM147 42h2v1h-2zM313 42h3v3h-2v-1h-1zM331 42h3v1h-3zM99 43h1v2h-1v2h-1v-3h1zM120 43h3v1h-1v1h-2zM102 44h4v1h4v1h-5v1h-4v-1h1zM150 44h1v4h1v1h-2v-2h-1v-2h1zM323 44h2v1h-2zM340 44h2v1h-2zM95 45h1v2h2v1h-3zM286 45h3v1h-2v2h3v3h2v1h-3v-1h-2v3h-5v1h-2v-2h2v-3h1v-1h1v-1h1v-1h1zM290 45h1v2h-1zM325 45h4v1h-4zM338 45h2v2h-2zM117 46h2v1h-1v1h-1v3h-1v-4h1zM329 46h5v1h-5zM87 47h3v2h-1v1h-2zM310 47h2v1h-2zM318 47h2v1h2v1h1v4h-3v-2h-1v-3h-1zM350 47h2v1h-2zM78 48h8v2h-2v-1h-6zM93 48h1v1h-1zM98 48h2v1h-1v1h-1zM74 49h1v2h1v2h-2zM143 49h6v1h1v1h1v1h-11v-1h-1v-1h4zM68 50h2v1h-1v2h-1zM82 50h1v3h-3v-2h2zM120 50h2v1h-2zM99 51h1v4h-1zM113 51h3v1h-3zM152 51h2v2h-2zM296 51h2v1h-2zM353 51h3v2h-3zM364 51h1v3h-1zM63 53h2v1h1v1h-2v2h-2v1h-3v2h-2v2h-1v-4h-2v-1h2v-1h1v-1h1v-1h4v2h1zM78 53h2v1h-2zM113 53h1v2h-1zM120 53h2v1h-2zM372 53h1v1h-1zM77 54h1v2h2v1h-2v1h-1v-2h-1v-1h1zM325 54h1v1h-1zM335 54h1v2h-1zM377 54h1v1h5v3h-1v-1h-3v-1h-2zM111 55h2v1h-1v2h-1v2h5v1h-4v1h-4v-1h2v-5h1zM140 55h1v1h-1zM287 55h9v1h-9zM132 56h7v1h-5v1h-3v1h-1v-1h-1v-1h3zM150 56h4v1h2v1h-3v-1h-3zM282 56h4v2h-6v-1h2zM297 56h7v2h-1v-1h-3v1h-1v-1h-2zM356 56h2v5h-2zM49 57h3v1h-3zM100 57h1v2h-1zM374 57h2v1h2v2h-4zM388 57h1v1h-1zM52 58h1v4h-5v-1h1v-1h2v1h1zM78 58h2v3h-3v-1h1zM157 58h3v3h-1v-2h-2zM277 58h3v1h-2v2h-2v-2h1zM305 58h6v1h-6zM325 58h1v1h2v3h-3zM383 58h1v2h-1zM392 58h2v2h-1v1h-1zM118 59h5v1h-5zM164 59h2v2h-1v1h-4v-1h3zM271 59h1v2h-1zM313 59h5v1h-5zM319 60h4v1h-4zM395 60h1v1h-1zM41 61h1v2h-1zM355 61h1v3h2v2h-3zM275 62h1v1h1v1h1v1h2v1h3v3h3v1h1v1h2v1h-3v-1h-3v-1h-1v-1h-2v-2h-1v-1h-2v-1h-1v-1h-1zM37 63h3v3h-2v-2h-1zM396 63h3v1h-3zM43 64h2v2h-2zM58 64h1v3h-1zM164 64h2v1h-1v2h2v6h3v-1h1v1h1v1h1v3h1v1h1v5h-1v-1h-1v-2h-2v-1h-3v-2h-1v-2h-1v-3h-3v-1h-2v-1h2v-1h-2v1h-1v-1h-1v-2h2v-1h2v-1h1zM271 64h2v2h2v3h-2v3h-4v-2h2v-1h-1v-2h2v-1h-2v-1h1zM377 64h1v2h-1zM382 64h1v2h-1zM390 64h2v5h-3v-2h1zM81 66h1v2h-1zM354 66h1v2h-1zM380 66h2v1h-2zM396 66h3v1h-1v2h-3v-2h1zM30 67h3v2h-1v2h-2v2h-1v2h-3v1h-1v2h-1v4h-4v-1h1v-3h1v-3h2v-1h2v-3h1v-1h2v-1h1zM40 67h2v2h-1v1h-1zM46 67h1v1h-1zM276 67h1v2h1v1h1v1h1v1h3v1h-4v-1h-1v-1h-1v-1h-1zM403 67h2v2h4v1h1v1h-1v3h3v1h2v3h1v3h1v1h-4v-4h-1v-2h-1v-1h-3v-2h-1v-2h-2v-2h-1zM59 68h1v2h-1zM376 68h1v3h-1zM82 70h1v1h-1zM353 70h1v3h-1zM42 71h1v2h-1zM60 71h2v2h-2zM265 72h3v1h2v2h-1v2h-1v2h-3v1h-2v2h-1v1h-1v-5h1v-1h1v-3h1v-1h1zM289 72h1v1h1v1h2v1h2v3h-3v-2h-1v-1h-2zM43 73h2v1h1v3h1v4h-1v-3h-1v-3h-2zM133 73h4v1h-4zM145 73h2v2h-2v1h-1v2h-3v-3h2v-1h2zM302 73h1v1h-1zM390 74h3v2h-1v1h-2zM111 75h2v1h-1v1h-1zM323 75h2v2h-1v-1h-1zM107 77h1v1h-1zM328 77h1v1h-1zM389 77h1v4h-1zM138 78h3v2h-2v1h-1v1h-1v1h-3v-2h2v-1h2zM297 80h3v1h2v2h-3v-1h-2zM96 82h2v1h-2zM338 82h2v1h-2zM131 83h1v3h1v1h-2v1h-2v-1h1v-1h1zM177 83h1v2h-1zM258 83h1v2h-1zM304 83h1v3h1v1h1v1h-2v-1h-2v-1h1zM133 84h1v2h-1zM302 84h1v2h-1zM19 85h1v2h-1zM179 85h1v1h-1zM256 85h1v1h-1zM416 85h1v2h-1zM179 87h2v1h-2zM255 87h2v1h-2zM144 88h1v3h-1zM291 88h1v3h-1zM14 89h1v2h-1zM24 89h1v1h-1zM411 89h1v1h-1zM421 89h1v2h-1zM27 91h2v1h-2zM407 91h2v1h-2zM29 92h1v1h-1zM126 92h3v2h2v2h-1v-1h-4zM307 92h3v3h-5v-1h2zM406 92h1v1h-1zM138 93h1v1h-1zM297 93h1v1h-1zM134 96h2v1h-2zM300 96h2v1h-2zM305 97h1v1h-1zM143 99h1v2h-1zM292 99h1v2h-1zM154 101h3v1h-3zM279 101h3v1h-2v1h-1zM147 102h4v2h-1v-1h-3zM287 102h2v1h-2zM152 103h1v1h-1zM291 104h1v1h-1zM6 105h2v4h-2zM154 105h2v1h-2zM293 105h2v1h-2zM428 105h2v4h-2zM273 106h3v1h-3zM164 109h1v1h-1zM271 109h1v1h-1zM4 110h1v2h-1zM167 110h1v2h-1zM431 110h1v2h-1z"></path>
+              <path fill="#5c5c64" d="M299 26h3v1h-1v1h-1v-1h-1zM133 27h1v1h-1zM302 27h1v1h-1zM132 28h1v2h-1v1h-1v-2h1zM303 29h1v3h-1zM305 31h1v2h1v1h2v3h-2v-1h-1v-2h-1zM130 32h1v2h-1zM150 35h1v4h-1v1h1v4h-1v1h-1v2h1v2h3v2h-1v2h-1v-2h-1v-1h-1v-1h-5v-1h1v-2h1v-3h3v-5h1zM284 35h2v1h-2zM285 37h1v1h1v3h2v2h1v4h2v1h1v1h2v1h1v2h-4v-1h-2v-3h-3v-2h2v-1h-3v-1h-1zM309 37h1v2h-1zM114 39h3v1h-1v3h-2v1h-2v1h-6v-1h-4v2h-1v1h-1v1h-2v-1h1v-2h1v-2h5v-1h5v-1h1v-1h3zM311 39h1v2h-1zM319 39h4v1h5v2h3v1h6v4h3v1h-2v1h-1v5h-1v-7h-2v-1h-5v-1h-4v-1h-2v-2h-1v-2h-3zM124 40h1v1h-1zM122 41h1v1h1v1h-2zM312 41h2v1h-2zM119 44h1v2h-1zM316 44h1v1h1v1h1v1h-2v-1h-1zM90 47h3v2h-3zM123 47h4v1h-4zM312 47h1v1h-1zM342 47h8v1h8v1h4v4h-2v3h-1v-2h-3v-3h-3v-1h-6v-1h-5zM86 48h1v2h-1zM114 48h2v3h-2zM75 49h9v1h-2v1h-2v2h-2v1h-1v1h-1v-4h-1zM127 49h2v1h-2zM140 49h3v1h-3zM365 50h3v3h4v1h5v2h2v1h3v1h-2v3h-2v-3h-2v-1h-3v-1h-3v-1h-5zM69 51h2v4h-5v-1h-1v-1h4zM287 51h2v1h-2zM307 51h2v2h-2zM113 52h3v1h-3zM127 52h2v1h-2zM112 53h1v2h-1zM122 53h1v1h-1zM125 53h1v1h-1zM323 53h1v1h1v1h1v2h2v2h-2v-1h-2v-3h-1zM62 54h1v2h-1zM139 55h1v1h-1zM141 55h9v1h-9zM358 56h1v4h-1zM384 57h4v1h4v3h1v-1h2v1h1v1h-1v2h-2v4h-1v-5h-3v-1h-6v-2h1zM45 58h7v3h-1v-1h-2v1h-1v1h-1v1h-2v1h-3v-3h-1v-1h4zM280 58h2v1h-2zM117 59h1v1h-1zM270 59h1v2h-1zM318 59h1v1h-1zM80 61h1v5h-1zM271 61h4v2h-2v-1h-2zM356 61h2v3h-2zM396 64h3v2h-3zM133 65h1v1h2v1h-3zM136 65h1v1h-1zM43 66h2v1h-2zM377 66h1v1h-1zM275 67h1v2h-1zM405 67h1v2h-1zM167 69h1v3h2v1h-3zM268 69h3v1h-2v2h-1zM133 70h4v1h-4zM43 71h2v2h-2zM137 71h1v2h-1zM405 71h1v2h-1zM409 71h1v3h-1zM133 72h1v1h-1zM137 75h1v1h-1zM110 76h1v1h-1zM140 76h1v2h-1zM295 76h1v2h-1zM325 76h1v1h-1zM104 78h2v2h-1v1h-4v-1h3zM136 78h1v1h-1zM330 78h2v2h3v1h-4v-1h-1zM133 82h1v2h-1v2h-1v-3h1zM302 82h1v1h1v3h-1v-2h-1zM127 88h3v2h-1v2h-3v-2h1zM306 88h3v2h1v2h-3v-2h-1zM136 90h1v1h-1zM299 90h1v1h-1zM137 91h1v1h-1zM143 91h1v2h-1zM292 91h1v2h-1zM298 91h1v1h-1zM139 93h2v1h-2zM295 93h2v1h-2zM305 95h1v1h-1zM151 99h2v2h-2zM283 99h2v2h-2zM302 99h1v2h-1zM147 101h2v1h-2zM287 101h2v1h-2zM298 102h1v1h-1zM151 103h1v1h-1zM140 104h1v1h-1zM296 104h1v1h-1zM282 107h1v2h-1zM287 107h2v2h-2zM283 109h1v3h-1zM166 110h1v2h-1zM280 110h2v2h-2z"></path>
+              <path fill="#8c8f99" d="M123 48h1v2h-1zM126 48h1v2h-1zM307 49h2v2h-2zM127 50h2v2h-2v1h-2v1h-2v-1h-3v-2h2v1h1v-1h4zM310 52h3v1h3v1h-6zM134 65h2v1h-2zM133 68h4v2h-4zM134 72h3v1h-3zM134 75h3v1h-3zM134 78h2v1h-2zM141 87h2v1h-2zM293 87h2v1h-2zM136 88h1v2h-1zM299 88h1v2h-1zM138 89h6v2h-1v2h-5v-2h-1v-1h1zM292 89h6v1h1v1h-1v2h-5v-2h-1zM306 95h1v1h-1zM303 97h2v1h-2zM299 99h1v2h-1zM296 102h1v2h-2v-1h1zM292 103h1v3h-1zM140 105h4v1h-4zM289 105h2v2h-1v-1h-1zM285 106h2v3h-1v-2h-1zM283 107h1v2h-1zM140 109h4v1h-4zM279 110h1v2h-1z"></path>
+              <path fill="#b9bbc6" d="M124 48h2v2h1v1h-4v1h-1v-2h2zM309 48h4v2h3v3h-3v-1h-3v1h-1zM138 87h3v1h3v1h-6v1h-1v-2h1zM295 87h3v1h1v2h-1v-1h-6v-1h3zM300 99h2v2h-2zM297 102h1v1h-1z"></path>
+            </g>
+            <g id="character-horns">
+              <path fill="#f4f4fa" d="M76 12 H81 V13 H82 V14 H83 V27 H84 V30 H85 V31 H88 V32 H91 V33 H94 V34 H96 V43 H61 V34 H63 V33 H66 V32 H69 V31 H72 V30 H73 V27 H74 V14 H75 V13 H76 Z"></path>
+              <path fill="#f4f4fa" d="M59 22 H61 V23 H60 V25 H59 V29 H60 V33 H62 V37 H64 V39 H65 V43 H59 V41 H56 V39 H54 V37 H53 V30 H54 V28 H55 V26 H56 V24 H58 V23 H59 Z"></path>
+              <path fill="#f4f4fa" d="M96 22 H98 V23 H99 V24 H101 V26 H102 V28 H103 V30 H104 V37 H103 V39 H101 V41 H98 V43 H92 V39 H93 V37 H95 V33 H97 V29 H98 V25 H97 V23 H96 Z"></path>
+              <path fill="#585a75" d="M76 13 H81 V14 H82 V28 H83 V31 H85 V32 H88 V33 H91 V34 H95 V41 H83 V43 H74 V41 H62 V34 H66 V33 H69 V32 H72 V31 H74 V28 H75 V14 H76 Z"></path>
+              <path fill="#4a4c66" d="M79 14 H82 V28 H83 V32 H84 V41 H79 Z"></path>
+              <path fill="#9c9eb8" d="M76 13 H81 V14 H79 V32 H75 V14 H76 Z"></path>
+              <path fill="#d4d6e8" d="M76 13 H81 V14 H79 V19 H78 V25 H75 V14 H76 Z"></path>
+              <rect x="74" y="28" width="4" height="4" fill="#9c9eb8"></rect>
+              <path fill="#060609" d="M62 40 H74 V42 H76 V43 H81 V42 H83 V40 H95 V44 H62 Z"></path>
+              <path fill="#585a75" d="M59 23 H60 V25 H58 V29 H59 V33 H61 V37 H63 V39 H64 V42 H59 V40 H57 V38 H55 V36 H54 V30 H55 V28 H56 V26 H57 V24 H59 Z"></path>
+              <path fill="#8688a3" d="M58 24 H59 V26 H57 V30 H56 V36 H57 V38 H59 V39 H57 V37 H55 V35 H54 V30 H55 V28 H56 V26 H58 Z"></path>
+              <path fill="#585a75" d="M97 23 H98 V24 H100 V26 H101 V28 H102 V30 H103 V36 H102 V38 H100 V40 H98 V42 H93 V39 H94 V37 H96 V33 H98 V29 H99 V25 H97 Z"></path>
+              <path fill="#8688a3" d="M98 24 H99 V26 H101 V28 H102 V30 H103 V35 H102 V37 H100 V39 H98 V38 H100 V36 H101 V30 H100 V26 H98 Z"></path>
+            </g>
+            <g id="character-eyes" class="eyes">
+              <g id="eyes-open" fill="#8ef632">
+                <path d="M63 48 H66 V49 H70 V50 H72 V51 H74 V52 H75 V55 H72 V54 H69 V53 H67 V52 H66 V51 H65 V50 H64 V49 H63 Z"></path>
+                <path d="M91 48 H94 V49 H93 V50 H92 V51 H91 V52 H90 V53 H88 V54 H85 V55 H82 V52 H83 V51 H85 V50 H87 V49 H91 Z"></path>
+              </g>
+              <g id="eyes-half" fill="#8ef632">
+                <path d="M65 51 H73 V52 H75 V54 H70 V53 H66 V52 H65 Z"></path>
+                <path d="M84 51 H92 V52 H91 V53 H87 V54 H82 V52 H84 Z"></path>
+              </g>
+              <g id="eyes-closed" fill="#4aa11b">
+                <rect x="65" y="52" width="9" height="1"></rect><rect x="83" y="52" width="9" height="1"></rect>
+              </g>
+            </g>
+            <g id="character-mouth">
+              <g id="mouth-closed" class="mouth-state"><rect x="74" y="63" width="9" height="1" fill="#f4f4fa"></rect><rect x="74" y="63" width="1" height="1" fill="#c7c9db"></rect><rect x="82" y="63" width="1" height="1" fill="#c7c9db"></rect></g>
+              <g id="mouth-small" class="mouth-state"><rect x="75" y="62" width="7" height="1" fill="#f4f4fa"></rect><rect x="74" y="63" width="1" height="1" fill="#f4f4fa"></rect><rect x="75" y="63" width="7" height="1" fill="#23152b"></rect><rect x="82" y="63" width="1" height="1" fill="#f4f4fa"></rect><rect x="75" y="64" width="7" height="1" fill="#d8dae8"></rect></g>
+              <g id="mouth-mid" class="mouth-state"><rect x="75" y="61" width="7" height="1" fill="#f4f4fa"></rect><rect x="74" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="82" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="75" y="62" width="7" height="2" fill="#1c1024"></rect><rect x="76" y="62" width="5" height="1" fill="#2f1c3b"></rect><rect x="75" y="64" width="7" height="1" fill="#d8dae8"></rect></g>
+              <g id="mouth-wide" class="mouth-state"><rect x="74" y="61" width="9" height="1" fill="#f4f4fa"></rect><rect x="73" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="83" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="74" y="62" width="9" height="2" fill="#150b1c"></rect><rect x="74" y="64" width="1" height="1" fill="#f4f4fa"></rect><rect x="75" y="64" width="7" height="1" fill="#3a2047"></rect><rect x="82" y="64" width="1" height="1" fill="#f4f4fa"></rect><rect x="75" y="65" width="7" height="1" fill="#d8dae8"></rect></g>
+              <g id="mouth-round" class="mouth-state"><rect x="76" y="61" width="5" height="1" fill="#f4f4fa"></rect><rect x="75" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="81" y="62" width="1" height="2" fill="#f4f4fa"></rect><rect x="76" y="62" width="5" height="2" fill="#170c1e"></rect><rect x="76" y="64" width="5" height="1" fill="#d8dae8"></rect></g>
+            </g>
+          </svg>
+
+            </div>
+
+
+          </main>
+
+          <!-- =========================================================
+               RIGHT WING (World X: 2560 .. 3840)
+               ========================================================= -->
+          <section id="right-wing" class="room-wing">
+            <div class="room-item" id="right-wing-wall" style="left: 0px; top: 0px; width: 1280px; height: 644px; z-index: 1;"></div>
+            <div class="room-item" id="right-wing-desk" style="left: 0px; top: 644px; width: 1280px; height: 76px; z-index: 8;"></div>
+
+            <div class="room-item" id="right-wing-zone-hint" style="left: 120px; top: 310px; width: 260px; height: 60px; z-index: 20; opacity: 0.4; pointer-events: none;">
+              <div style="border: 1px dashed #6ff890; padding: 10px; font-size: 11px; color: #6ff890; text-align: center;">
+                + RIGHT WING EXPANSION<br>Add items inside #right-wing
+              </div>
+            </div>
+          </section>
+
+        </div><!-- /world -->
+      </div><!-- /stage-scaler -->
+    </div><!-- /stage-bounds -->
+        
+        
+        
+        
+        
+
+        
+
+        
+
+        
+        
+        </div><!-- /viewport -->
+
+        </div><!-- /camera-shell -->
+
+        
+      </div><!-- /stage-wrap -->
+
+      
+    </div><!-- /main -->
+  </div><!-- /app -->
+
+  
+  
+
+  <script>
+    // =========================================================================
+    // PIXEL-ART RENDERING ENGINE (Uniform 2px Art-Pixel Grid)
+    // =========================================================================
+    const PX = 2; // 1 art pixel = 2x2 CSS pixels
+
+    function makePixelCanvas(id) {
+      const container = document.getElementById(id);
+      const cssW = parseInt(container.style.width, 10);
+      const cssH = parseInt(container.style.height, 10);
+      const w = Math.round(cssW / PX);
+      const h = Math.round(cssH / PX);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      container.appendChild(canvas);
+
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      return { canvas, ctx, w, h };
+    }
+
+    function px(ctx, x, y, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    }
+
+    function rect(ctx, x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function ditherRect(ctx, x, y, w, h, colA, colB, step = 2) {
+      for (let py = 0; py < h; py++) {
+        for (let pxX = 0; pxX < w; pxX++) {
+          ctx.fillStyle = ((pxX + py) % step === 0) ? colA : colB;
+          ctx.fillRect(x + pxX, y + py, 1, 1);
+        }
+      }
+    }
+
+    function drawPixelCircle(ctx, cx, cy, r, color) {
+      let x = r, y = 0, err = 1 - r;
+      ctx.fillStyle = color;
+      while (x >= y) {
+        ctx.fillRect(cx + x, cy + y, 1, 1);
+        ctx.fillRect(cx + y, cy + x, 1, 1);
+        ctx.fillRect(cx - y, cy + x, 1, 1);
+        ctx.fillRect(cx - x, cy + y, 1, 1);
+        ctx.fillRect(cx - x, cy - y, 1, 1);
+        ctx.fillRect(cx - y, cy - x, 1, 1);
+        ctx.fillRect(cx + y, cy - x, 1, 1);
+        ctx.fillRect(cx + x, cy - y, 1, 1);
+        y++;
+        if (err < 0) err += 2 * y + 1;
+        else { x--; err += 2 * (y - x + 1); }
+      }
+    }
+
+    function drawPixelLine(ctx, x0, y0, x1, y1, color) {
+      x0 = Math.round(x0); y0 = Math.round(y0);
+      x1 = Math.round(x1); y1 = Math.round(y1);
+      const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+      const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      ctx.fillStyle = color;
+      while (true) {
+        ctx.fillRect(x0, y0, 1, 1);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+
+    function drawSprite(id, rows, palette) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      const scaleX = w / rows[0].length;
+      const scaleY = h / rows.length;
+      for (let y = 0; y < rows.length; y++) {
+        const row = rows[y];
+        for (let x = 0; x < row.length; x++) {
+          const c = palette[row[x]];
+          if (c) {
+            ctx.fillStyle = c;
+            ctx.fillRect(Math.floor(x * scaleX), Math.floor(y * scaleY), Math.ceil(scaleX), Math.ceil(scaleY));
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 1. SCI-FI PIXEL WALLS (Dithered gradients, ribs, vents, rivets)
+    // =========================================================================
+    function buildSciFiWall(id, isCore = false) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      rect(ctx, 0, 0, w, h, '#28224f');
+      ditherRect(ctx, 0, 0, w, 36, '#1f1a40', '#28224f', 2);
+      rect(ctx, 0, 0, w, 24, '#1d183b');
+
+      for (let rx = 0; rx < w; rx += 160) {
+        rect(ctx, rx, 0, 2, h, '#141029');
+        rect(ctx, rx + 2, 0, 2, h, '#3d3069');
+        rect(ctx, rx + 158, 0, 2, h, '#1b1538');
+        rect(ctx, rx + 4, 34, 154, 2, '#141029');
+        rect(ctx, rx + 4, 36, 154, 8, '#382c61');
+        rect(ctx, rx + 4, 36, 154, 1, '#52418a');
+        rect(ctx, rx + 4, 44, 154, 2, '#141029');
+        px(ctx, rx + 10, 39, '#6d57a6');
+        px(ctx, rx + 148, 39, '#6d57a6');
+      }
+
+      const ventPositions = isCore ? [104, 584] : [104, 424];
+      ventPositions.forEach(vx => {
+        rect(ctx, vx, 6, 40, 20, '#120e24');
+        rect(ctx, vx + 1, 7, 38, 18, '#1b1636');
+        for (let vy = 9; vy <= 21; vy += 4) {
+          rect(ctx, vx + 4, vy, 32, 2, '#0c091a');
+          rect(ctx, vx + 4, vy + 2, 32, 1, '#463773');
+        }
+      });
+
+      for (let rx = 8; rx < w - 140; rx += 160) {
+        rect(ctx, rx, 278, 140, 42, '#141029');
+        rect(ctx, rx + 2, 280, 136, 38, '#322759');
+        rect(ctx, rx + 2, 280, 136, 2, '#4d3c80');
+        rect(ctx, rx + 2, 316, 136, 2, '#221a40');
+        px(ctx, rx + 6, 284, '#6e58ab');
+        px(ctx, rx + 130, 284, '#6e58ab');
+      }
+    }
+
+    // =========================================================================
+    // 2. STEPPED PIXEL-ART OCTAGONAL WINDOWS (Left & Right Symmetrical!)
+    //    Starfield + nebula ported from alien-2027 (the stars-only cosmic view)
+    // =========================================================================
+    const WINDOW_STAR_FIELDS = [];
+
+    function buildWindowSpace(id) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      const cut = 38;
+      const isLeft = id.indexOf('left') !== -1;
+
+      // Star recipe from alien-2027's left window: mostly 1px stars, a few
+      // larger ones, sparse gold/cyan tints, all twinkling on their own phase.
+      const stars = [];
+      for (let i = 0; i < 340; i++) {
+        const roll = Math.random();
+        stars.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: roll < 0.018 ? 3 : roll < 0.11 ? 2 : 1,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.45 + Math.random() * 0.9,
+          base: 0.22 + Math.random() * 0.38,
+          twinkle: 0.28 + Math.random() * 0.42,
+          tint: roll < 0.06 ? '#e8b856' : roll < 0.32 ? '#9fe9ff' : '#e8f4ff',
+        });
+      }
+
+      // Cached nebula wash (violet + teal, mirrored left/right).
+      const nebula = document.createElement('canvas');
+      nebula.width = w;
+      nebula.height = h;
+      const nctx = nebula.getContext('2d');
+      const nx1 = w * (isLeft ? 0.56 : 0.44);
+      const nx2 = w * (isLeft ? 0.28 : 0.72);
+      const g1 = nctx.createRadialGradient(nx1, h * 0.44, 4, nx1, h * 0.44, w * 0.58);
+      g1.addColorStop(0, 'rgba(82,44,138,0.22)');
+      g1.addColorStop(0.48, 'rgba(28,38,88,0.10)');
+      g1.addColorStop(1, 'rgba(0,0,0,0)');
+      nctx.fillStyle = g1;
+      nctx.fillRect(0, 0, w, h);
+      const g2 = nctx.createRadialGradient(nx2, h * 0.72, 3, nx2, h * 0.72, w * 0.42);
+      g2.addColorStop(0, 'rgba(34,126,160,0.16)');
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      nctx.fillStyle = g2;
+      nctx.fillRect(0, 0, w, h);
+
+      WINDOW_STAR_FIELDS.push({ ctx, w, h, cut, stars, nebula });
+    }
+
+    function clipWindowOctagon(ctx, w, h, cut) {
+      ctx.beginPath();
+      ctx.moveTo(cut, 0);
+      ctx.lineTo(w - cut, 0);
+      ctx.lineTo(w, cut);
+      ctx.lineTo(w, h - cut);
+      ctx.lineTo(w - cut, h);
+      ctx.lineTo(cut, h);
+      ctx.lineTo(0, h - cut);
+      ctx.lineTo(0, cut);
+      ctx.closePath();
+    }
+
+    function drawWindowStars(t) {
+      for (const field of WINDOW_STAR_FIELDS) {
+        const { ctx, w, h, cut, stars, nebula } = field;
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        clipWindowOctagon(ctx, w, h, cut);
+        ctx.clip();
+        ctx.fillStyle = '#03030a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(nebula, 0, 0);
+
+        for (const s of stars) {
+          const a = s.base + s.twinkle * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+          if (a <= 0.03) continue;
+          ctx.globalAlpha = Math.min(1, a);
+          ctx.fillStyle = s.tint;
+          ctx.fillRect(Math.round(s.x), Math.round(s.y), s.r, s.r);
+          if (s.r === 3) {
+            ctx.globalAlpha = Math.min(1, a) * 0.16;
+            ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, s.r + 2, s.r + 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
+
+    let reduceWindowMotion = false;
+    try {
+      reduceWindowMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (err) {
+      reduceWindowMotion = false;
+    }
+
+    if (!reduceWindowMotion) {
+      let lastWindowStarFrame = -1;
+      function windowStarLoop(now) {
+        if (window.PREVIEW_PAUSED || document.hidden) {
+          requestAnimationFrame(windowStarLoop);
+          return;
+        }
+        if (now - lastWindowStarFrame >= 66) {
+          lastWindowStarFrame = now;
+          drawWindowStars(now / 1000);
+        }
+        requestAnimationFrame(windowStarLoop);
+      }
+      requestAnimationFrame(windowStarLoop);
+    }
+
+    function buildOctagonalWindowFrame(id, mirror = false) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      const outCut = 48;
+      const mX = 24, mY = 21;
+      const inCut = 38;
+
+      for (let y = 0; y < h; y++) {
+        let outInset = 0;
+        if (y < outCut) outInset = outCut - y;
+        else if (y >= h - outCut) outInset = y - (h - outCut - 1);
+
+        let inLeft = w, inRight = -1;
+        if (y >= mY && y < h - mY) {
+          const iy = y - mY;
+          const ih = h - mY * 2;
+          let inInset = 0;
+          if (iy < inCut) inInset = inCut - iy;
+          else if (iy >= ih - inCut) inInset = iy - (ih - inCut - 1);
+          inLeft = mX + inInset;
+          inRight = w - mX - inInset;
+        }
+
+        for (let x = outInset; x < w - outInset; x++) {
+          if (x >= inLeft && x < inRight) continue;
+
+          const distOut = Math.min(
+            x - outInset,
+            (w - 1 - outInset) - x,
+            y,
+            h - 1 - y
+          );
+
+          let col = '#3c2d61';
+          if (y < 24) col = '#4a3875';
+          else if (y > h - 24) col = '#2f234d';
+          if (x < 24 || x > w - 25) col = '#342757';
+
+          if (distOut <= 1) col = '#110d24';
+          else if (distOut <= 3 && y < h * 0.45) col = '#634b94';
+          else if (distOut <= 3 && y >= h * 0.45) col = '#261c42';
+
+          if (y >= mY - 7 && y < h - mY + 7 && x >= mX - 7 && x < w - mX + 7) {
+            const rTop = y - (mY - 7);
+            const rBot = (h - 1 - (mY - 7)) - y;
+            if (rTop >= 0 && rBot >= 0) {
+              const rCut = inCut + 3;
+              let rIn = 0;
+              if (rTop < rCut) rIn = rCut - rTop;
+              else if (rBot < rCut) rIn = rCut - rBot;
+              if (x >= (mX - 7) + rIn && x < (w - (mX - 7)) - rIn) {
+                col = '#191330';
+              }
+            }
+          }
+
+          if (y >= mY - 4 && y < h - mY + 4 && x >= mX - 4 && x < w - mX + 4) {
+            const gTop = y - (mY - 4);
+            const gBot = (h - 1 - (mY - 4)) - y;
+            if (gTop >= 0 && gBot >= 0) {
+              const gCut = inCut + 1;
+              let gIn = 0;
+              if (gTop < gCut) gIn = gCut - gTop;
+              else if (gBot < gCut) gIn = gCut - gBot;
+              if (x >= (mX - 4) + gIn && x < (w - (mX - 4)) - gIn) {
+                const isInnerLip = (x <= inLeft + 1 || x >= inRight - 2 || y <= mY + 1 || y >= h - mY - 2);
+                if (y < mY + 4 && x > mX + inCut && x < w - mX - inCut) {
+                  col = isInnerLip ? '#9c5636' : '#572f29';
+                } else if (y > h - mY - 8) {
+                  col = isInnerLip ? '#ffd387' : '#e08943';
+                } else {
+                  col = isInnerLip ? '#f5b462' : '#b86337';
+                }
+              }
+            }
+          }
+
+          px(ctx, x, y, col);
+        }
+      }
+
+      drawPixelLine(ctx, 48, 2, 60, 18, '#141029');
+      drawPixelLine(ctx, w - 49, 2, w - 61, 18, '#141029');
+      drawPixelLine(ctx, 48, h - 3, 60, h - 19, '#141029');
+      drawPixelLine(ctx, w - 49, h - 3, w - 61, h - 19, '#141029');
+
+      const rivets = [[8, 56], [8, 210], [w - 11, 56], [w - 11, 210]];
+      rivets.forEach(([rx, ry]) => {
+        rect(ctx, rx, ry, 3, 3, '#141029');
+        rect(ctx, rx, ry, 2, 2, '#7359a8');
+      });
+      rect(ctx, mirror ? w - 11 : 8, 126, 4, 7, '#120d24');
+      px(ctx, mirror ? w - 10 : 9, 127, '#5c468c');
+    }
+
+    function buildBulkheadPanels(id, mirror = false) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      rect(ctx, 0, 0, w, h, '#28204f');
+      rect(ctx, 0, 0, w, 2, '#130e26');
+
+      const panels = mirror
+        ? [
+            { x: 6, pw: 82, vent: false },
+            { x: 92, pw: 106, vent: false },
+            { x: 202, pw: 94, vent: false },
+            { x: 300, pw: 112, vent: true },
+          ]
+        : [
+            { x: 26, pw: 96, vent: true },
+            { x: 126, pw: 96, vent: false },
+            { x: 226, pw: 108, vent: false },
+            { x: 338, pw: 80, vent: false },
+          ];
+
+      panels.forEach(p => {
+        rect(ctx, p.x, 4, p.pw, 38, '#130e26');
+        rect(ctx, p.x + 2, 6, p.pw - 4, 34, '#34295e');
+        rect(ctx, p.x + 2, 6, p.pw - 4, 2, '#4f3d80');
+        rect(ctx, p.x + 2, 38, p.pw - 4, 2, '#211940');
+        px(ctx, p.x + 5, 10, '#715aa8');
+        px(ctx, p.x + p.pw - 7, 10, '#715aa8');
+        if (p.vent) {
+          const vx = p.x + Math.floor(p.pw / 2) - 18;
+          rect(ctx, vx, 22, 36, 13, '#120d24');
+          for (let vy = 24; vy <= 32; vy += 3) {
+            rect(ctx, vx + 3, vy, 30, 1, '#443570');
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 2B. RECTANGULAR 16:9 PROJECTOR FRAME (Right Window)
+    // =========================================================================
+    // Window container: left=438px, top=56px, width=772px, height=460px (386x230 art px)
+    // Screen aperture: left=504px, top=106px, width=640px, height=360px (320x180 art px)
+    // Relative to #projector-frame-right: scrX0=33, scrY0=25, scrW=320, scrH=180
+    const PROJ_SCR = { x0: 33, y0: 25, w: 320, h: 180, x1: 353, y1: 205 };
+
+    const projectorLayer = document.getElementById('projector-layer');
+    const projectorVideo = document.getElementById('projector-video');
+    const projectorStandby = document.getElementById('projector-standby');
+    const projLoadBtn = document.getElementById('proj-load-btn');
+    const projFileInput = document.getElementById('proj-file-input');
+
+    const projFrameCanvas = makePixelCanvas('projector-frame-right');
+    let projectorOpen = false;
+    let projAnim = 0; // 0 = retracted, 1 = deployed
+    let projAnimRaf = null;
+    let projLedTick = 0;
+    let currentVideoUrl = null;
+
+    function syncProjectorOverlay() {
+      const shouldShow = projectorOpen && projAnim >= 0.99;
+      projectorLayer.classList.toggle('visible', shouldShow);
+      projectorLayer.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
+    }
+
+    function renderProjectorFrame() {
+      const { ctx, w, h } = projFrameCanvas;
+      ctx.clearRect(0, 0, w, h);
+      if (projAnim <= 0) return;
+
+      const t = 1 - Math.pow(1 - projAnim, 3);
+      const curW = Math.max(8, Math.round(PROJ_SCR.w * t));
+      const curX0 = PROJ_SCR.x1 - curW;
+      const curX1 = PROJ_SCR.x1;
+      const curY0 = PROJ_SCR.y0;
+      const curY1 = PROJ_SCR.y1;
+
+      const pad = 6;
+      const bx0 = curX0 - pad;
+      const by0 = curY0 - pad;
+      const bx1 = curX1 + pad;
+      const by1 = curY1 + pad;
+
+      // Top & Bottom mechanical support struts anchored to right window inner rim
+      const strutLeftX = Math.max(curX0 + 18, Math.round(curX0 + curW * 0.24));
+      const strutRightX = Math.min(curX1 - 22, Math.round(curX1 - curW * 0.24));
+      [strutLeftX, strutRightX].forEach(sx => {
+        if (sx < bx1 - 8 && sx > bx0 + 8) {
+          // Top strut
+          rect(ctx, sx, 0, 5, by0, '#1e173b');
+          rect(ctx, sx + 1, 0, 1, by0, '#4a3875');
+          rect(ctx, sx + 4, 0, 1, by0, '#0e0b1f');
+          // Bottom strut
+          rect(ctx, sx, by1, 5, h - by1, '#1e173b');
+          rect(ctx, sx + 1, by1, 1, h - by1, '#4a3875');
+          rect(ctx, sx + 4, by1, 1, h - by1, '#0e0b1f');
+        }
+      });
+
+      // Right-side horizontal mounting arms anchored to right window rim
+      [by0 + 26, by1 - 31].forEach(armY => {
+        rect(ctx, bx1, armY, w - bx1, 5, '#261e47');
+        rect(ctx, bx1, armY, w - bx1, 1, '#5c478f');
+        rect(ctx, bx1, armY + 4, w - bx1, 1, '#110d24');
+      });
+
+      // Left-side locking arms when mostly deployed
+      if (t > 0.72) {
+        const armReach = Math.round((bx0) * ((t - 0.72) / 0.28));
+        [by0 + 26, by1 - 31].forEach(armY => {
+          rect(ctx, bx0 - armReach, armY, armReach, 5, '#261e47');
+          rect(ctx, bx0 - armReach, armY, armReach, 1, '#5c478f');
+          rect(ctx, bx0 - armReach, armY + 4, armReach, 1, '#110d24');
+        });
+      }
+
+      // Outer dark pixel outline + main armored purple housing
+      rect(ctx, bx0 - 1, by0 - 1, (bx1 - bx0) + 2, (by1 - by0) + 2, '#110d24');
+      rect(ctx, bx0, by0, bx1 - bx0, by1 - by0, '#2a214f');
+
+      // 3D beveled frame edges matching room palette
+      rect(ctx, bx0, by0, bx1 - bx0, 2, '#5c478f');
+      rect(ctx, bx0, by0, 2, by1 - by0, '#4a3875');
+      rect(ctx, bx0, by1 - 2, bx1 - bx0, 2, '#181233');
+      rect(ctx, bx1 - 2, by0, 2, by1 - by0, '#1c153b');
+
+      // Corner armored clamps with gold/amber rivets
+      const cs = 7;
+      [[bx0, by0], [bx1 - cs, by0], [bx0, by1 - cs], [bx1 - cs, by1 - cs]].forEach(([cx, cy]) => {
+        rect(ctx, cx, cy, cs, cs, '#3c2d61');
+        rect(ctx, cx, cy, cs, 1, '#7359a8');
+        rect(ctx, cx, cy, 1, cs, '#7359a8');
+        px(ctx, cx + 3, cy + 3, '#ecb76b');
+      });
+
+      // Top holo-projector lens bar & blinking status LEDs
+      const barW = Math.min(54, Math.max(20, Math.floor((bx1 - bx0) * 0.25)));
+      const barX = Math.round((bx0 + bx1 - barW) / 2);
+      rect(ctx, barX, by0 - 2, barW, 4, '#342757');
+      rect(ctx, barX + 2, by0 - 1, barW - 4, 2, '#120d24');
+      const ledOn = (projLedTick % 8) < 6;
+      rect(ctx, barX + 4, by0 - 1, 3, 1, ledOn ? '#6ff890' : '#1f472e');
+      rect(ctx, barX + Math.floor(barW / 2) - 2, by0 - 1, 4, 1, '#ecb76b');
+      rect(ctx, barX + barW - 7, by0 - 1, 3, 1, '#6ff890');
+
+      // Inner glowing rim around the 16:9 screen
+      rect(ctx, curX0 - 1, curY0 - 1, curW + 2, (curY1 - curY0) + 2, '#634b94');
+
+      // Screen interior
+      if (projAnim < 0.99) {
+        ditherRect(ctx, curX0, curY0, curW, curY1 - curY0, '#070614', '#161236', 2);
+        for (let sy = curY0; sy < curY1; sy += 4) {
+          rect(ctx, curX0, sy, curW, 1, '#1f2e3a');
+        }
+        rect(ctx, curX0, curY0, 2, curY1 - curY0, '#6ff890');
+      } else {
+        ctx.clearRect(curX0, curY0, curW, curY1 - curY0);
+      }
+    }
+
+    function animateProjector() {
+      if (projAnimRaf) cancelAnimationFrame(projAnimRaf);
+      const duration = 240;
+      const startAnim = projAnim;
+      const targetAnim = projectorOpen ? 1 : 0;
+      const startTime = performance.now();
+
+      function step(now) {
+        const p = Math.min(1, (now - startTime) / duration);
+        projAnim = startAnim + (targetAnim - startAnim) * p;
+        syncProjectorOverlay();
+        renderProjectorFrame();
+        if (p < 1) {
+          projAnimRaf = requestAnimationFrame(step);
+        } else {
+          projAnim = targetAnim;
+          projAnimRaf = null;
+          syncProjectorOverlay();
+          renderProjectorFrame();
+        }
+      }
+      projAnimRaf = requestAnimationFrame(step);
+    }
+
+    function setProjector(open) {
+      if (projectorOpen === open) return;
+      if (!open && focusMode) setFocus(false);
+      projectorOpen = open;
+      if (!projectorOpen && !projectorVideo.paused) {
+        projectorVideo.pause();
+      }
+      animateProjector();
+      updateHudButtons();
+    }
+
+    function toggleProjector() {
+      setProjector(!projectorOpen);
+    }
+
+    // Video file selection & drag-and-drop
+    function updateVideoStandbyState() {
+      const hasSrc = Boolean(projectorVideo.getAttribute('src') || projectorVideo.currentSrc);
+      projectorStandby.classList.toggle('hidden', hasSrc);
+    }
+
+    function loadVideoFile(file) {
+      if (!file || !file.type.startsWith('video/')) return;
+      if (currentVideoUrl) URL.revokeObjectURL(currentVideoUrl);
+      currentVideoUrl = URL.createObjectURL(file);
+      projectorVideo.src = currentVideoUrl;
+      updateVideoStandbyState();
+      projectorVideo.play().catch(() => {});
+    }
+
+    projectorLayer.addEventListener('mousedown', e => e.stopPropagation());
+    projLoadBtn.addEventListener('click', () => projFileInput.click());
+    projFileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) loadVideoFile(e.target.files[0]);
+    });
+    projectorLayer.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      projectorLayer.classList.add('drag-over');
+    });
+    projectorLayer.addEventListener('dragleave', () => {
+      projectorLayer.classList.remove('drag-over');
+    });
+    projectorLayer.addEventListener('drop', (e) => {
+      e.preventDefault();
+      projectorLayer.classList.remove('drag-over');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) loadVideoFile(e.dataTransfer.files[0]);
+    });
+    projectorVideo.addEventListener('loadedmetadata', updateVideoStandbyState);
+    projectorVideo.addEventListener('emptied', updateVideoStandbyState);
+    updateVideoStandbyState();
+
+    // =========================================================================
+    // 3. BOOKSHELF & BOOKS
+    // =========================================================================
+    function buildShelfUnit(id) {
+      const { ctx, w, h } = makePixelCanvas(id);
+      rect(ctx, 4, 4, w - 8, h - 4, '#07050f');
+      ditherRect(ctx, 6, 8, w - 12, 10, '#0c0818', '#07050f', 2);
+
+      rect(ctx, 0, 0, 6, h, '#3a2b5e');
+      rect(ctx, 0, 0, 2, h, '#5a438f');
+      rect(ctx, 5, 0, 1, h, '#140e26');
+
+      rect(ctx, w - 6, 0, 6, h, '#3a2b5e');
+      rect(ctx, w - 2, 0, 2, h, '#1d1436');
+      rect(ctx, w - 6, 0, 1, h, '#5a438f');
+
+      [0, 65, 134, 209].forEach(py => {
+        rect(ctx, 0, py, w, 8, '#4a356e');
+        rect(ctx, 2, py, w - 4, 2, '#7556a8');
+        rect(ctx, 4, py + 6, w - 8, 2, '#221738');
+        rect(ctx, 6, py + 8, w - 12, 3, '#040308');
+        ditherRect(ctx, 6, py + 11, w - 12, 3, '#040308', '#07050f', 2);
+      });
+    }
+
+    function drawPixelBook(ctx, x, y, bw, bh, cDark, cMain, cLight, bands = []) {
+      rect(ctx, x, y, bw, bh, '#0a0714');
+      rect(ctx, x + 1, y + 1, bw - 2, bh - 1, cDark);
+      rect(ctx, x + 2, y + 1, bw - 4, bh - 1, cMain);
+      rect(ctx, x + 2, y + 1, 2, bh - 1, cLight);
+      bands.forEach(([by, col, bhBand = 2]) => {
+        rect(ctx, x + 2, y + by, bw - 4, bhBand, col);
+      });
+    }
+
+    function buildShelf2Books() {
+      const { ctx } = makePixelCanvas('shelf2-books');
+      drawPixelBook(ctx, 1, 13, 9, 36, '#151f47', '#263775', '#3e54a3', [[5, '#5974cf'], [28, '#131a38']]);
+      drawPixelBook(ctx, 11, 7, 11, 42, '#8f6743', '#c99b6f', '#e8be92', [[6, '#fae0ba'], [12, '#69492f'], [33, '#69492f']]);
+      drawPixelBook(ctx, 23, 7, 10, 42, '#141c3d', '#24356e', '#3c539e', [[8, '#5a76c9'], [34, '#111733']]);
+      drawPixelBook(ctx, 34, 1, 13, 48, '#6e161c', '#bd2b33', '#e0534f', [[7, '#f2876d', 3], [14, '#5e1217'], [39, '#5e1217']]);
+      drawPixelBook(ctx, 48, 9, 10, 40, '#1e2e5c', '#354e91', '#5171bd', [[6, '#7596e0'], [32, '#182447']]);
+    }
+
+    function buildShelf3Books() {
+      const { ctx } = makePixelCanvas('shelf3-books');
+      for (let i = 0; i < 38; i++) {
+        const bx = Math.floor(8 - i * 0.21);
+        rect(ctx, bx, 20 + i, 5, 1, '#090612');
+        rect(ctx, bx + 1, 20 + i, 3, 1, '#221a45');
+      }
+      drawPixelBook(ctx, 10, 16, 11, 42, '#6e171e', '#b52a32', '#db4f4b', [[5, '#f0826b'], [33, '#571117']]);
+      drawPixelBook(ctx, 23, 9, 11, 49, '#1f4f31', '#3d8f56', '#5cb875', [[14, '#8ae09c', 2], [16, '#8ae09c', 5]]);
+      drawPixelBook(ctx, 36, 6, 10, 52, '#113d2a', '#1e6b4b', '#33946a', [[10, '#59c793'], [42, '#0d2e20']]);
+      drawPixelBook(ctx, 48, 1, 10, 57, '#70191d', '#bf3236', '#e35c54', [[6, '#f2a46b'], [12, '#f2a46b'], [20, '#571216']]);
+    }
+
+    function buildShelf4Books() {
+      const { ctx } = makePixelCanvas('shelf4-books');
+      drawPixelBook(ctx, 1, 6, 10, 36, '#69161d', '#ad2832', '#d64f52', [[8, '#eb8678'], [28, '#541016']]);
+      drawPixelBook(ctx, 12, 2, 11, 40, '#1f3061', '#3b5399', '#5b78c7', [[8, '#85a2eb'], [31, '#18244a']]);
+      drawPixelBook(ctx, 24, 2, 10, 40, '#916742', '#d6a87c', '#f2cba0', [[6, '#ffe4bd'], [28, '#6e4d31']]);
+      drawPixelBook(ctx, 36, 8, 11, 34, '#1d5747', '#3c9c7e', '#62c4a2', [[7, '#94ebd0'], [10, '#94ebd0', 4]]);
+    }
+
+    // =========================================================================
+    // 3B. COZY ANIMATED SHELF ITEMS (Replacing the Gift Boxes!)
+    // =========================================================================
+    // 1) Shelf 1: Cozy Mini Hover-Drone (30x38 art px)
+    const shelf1DroneCanvas = makePixelCanvas('shelf1-drone');
+    function drawShelf1Drone(tick) {
+      const { ctx, w, h } = shelf1DroneCanvas;
+      ctx.clearRect(0, 0, w, h);
+
+      // Gentle 1px vertical hover bob
+      const phase = tick % 16;
+      const bob = (phase >= 4 && phase < 12) ? -1 : 0;
+      const blink = (tick % 38) >= 36;
+
+      // Subtle landing dock pad on the shelf
+      rect(ctx, 6, 35, 18, 3, '#0b0817');
+      rect(ctx, 7, 36, 16, 1, '#362b5c');
+      rect(ctx, 11, 35, 8, 1, bob < 0 ? '#327a57' : '#53c785');
+
+      const y = 9 + bob;
+
+      // Top micro-antenna
+      rect(ctx, 14, y - 4, 2, 4, '#110d24');
+      px(ctx, 14, y - 4, '#7d69b8');
+      px(ctx, 14, y - 5, (tick % 20 < 10) ? '#6ff890' : '#265c3b');
+
+      // Left & Right side rotor/thruster pods
+      rect(ctx, 2, y + 6, 5, 10, '#0c0818');
+      rect(ctx, 3, y + 7, 3, 8, '#3f497a');
+      rect(ctx, 3, y + 7, 3, 2, '#7382bf');
+      // Rotor blur top left
+      rect(ctx, 1, y + 4, 7, 1, (tick % 2 === 0) ? '#9aa9e0' : '#5d6ca3');
+
+      rect(ctx, 23, y + 6, 5, 10, '#0c0818');
+      rect(ctx, 24, y + 7, 3, 8, '#3f497a');
+      rect(ctx, 24, y + 7, 3, 2, '#7382bf');
+      // Rotor blur top right
+      rect(ctx, 22, y + 4, 7, 1, (tick % 2 === 1) ? '#9aa9e0' : '#5d6ca3');
+
+      // Connector struts
+      rect(ctx, 6, y + 10, 3, 3, '#17122e');
+      rect(ctx, 21, y + 10, 3, 3, '#17122e');
+
+      // Rounded main drone hull
+      rect(ctx, 8, y + 1, 14, 18, '#0b0817');
+      rect(ctx, 7, y + 3, 16, 14, '#0b0817');
+      rect(ctx, 9, y + 2, 12, 16, '#394370');
+      rect(ctx, 8, y + 4, 14, 12, '#4e5b94');
+      rect(ctx, 9, y + 2, 12, 3, '#7b8ac7');
+      rect(ctx, 9, y + 15, 12, 3, '#252b4f');
+
+      // Visor screen
+      rect(ctx, 9, y + 6, 12, 7, '#0c121f');
+      rect(ctx, 10, y + 7, 10, 5, '#071c15');
+
+      // Cozy mint-cyan eyes (blinks softly)
+      if (!blink) {
+        rect(ctx, 11, y + 8, 2, 3, '#6ff890');
+        px(ctx, 11, y + 8, '#c7ffd6');
+        rect(ctx, 17, y + 8, 2, 3, '#6ff890');
+        px(ctx, 17, y + 8, '#c7ffd6');
+      } else {
+        rect(ctx, 11, y + 9, 2, 1, '#399e56');
+        rect(ctx, 17, y + 9, 2, 1, '#399e56');
+      }
+
+      // Soft bottom thruster glow
+      const glowW = (tick % 4 < 2) ? 6 : 4;
+      const glowX = 15 - Math.floor(glowW / 2);
+      rect(ctx, glowX, y + 19, glowW, 2, '#5ce1e6');
+      if (bob < 0) rect(ctx, glowX + 1, y + 21, glowW - 2, 1, '#2d7b8c');
+    }
+
+    // 2) Shelf 2: Cozy Retro Toy Robot (28x38 art px)
+    const shelf2BotCanvas = makePixelCanvas('shelf2-bot');
+    function drawShelf2Bot(tick) {
+      const { ctx, w, h } = shelf2BotCanvas;
+      ctx.clearRect(0, 0, w, h);
+
+      const blink = (tick % 44) >= 42;
+      const chestPhase = Math.floor(tick / 4) % 4;
+      const antOn = (tick % 24) < 16;
+
+      // Antenna
+      rect(ctx, 13, 2, 2, 5, '#0c0817');
+      rect(ctx, 13, 3, 1, 4, '#b8854b');
+      rect(ctx, 12, 1, 4, 2, '#0c0817');
+      rect(ctx, 13, 1, 2, 2, antOn ? '#ecb76b' : '#734f2b');
+
+      // Head
+      rect(ctx, 6, 7, 16, 12, '#0a0714');
+      rect(ctx, 7, 8, 14, 10, '#366e66');
+      rect(ctx, 7, 8, 14, 2, '#62b3a3');
+      rect(ctx, 7, 16, 14, 2, '#224744');
+      // Ear bolts
+      rect(ctx, 4, 11, 2, 4, '#0a0714');
+      px(ctx, 5, 12, '#d99e5b');
+      rect(ctx, 22, 11, 2, 4, '#0a0714');
+      px(ctx, 22, 12, '#d99e5b');
+
+      // Face visor
+      rect(ctx, 9, 10, 10, 5, '#0e0b1f');
+      if (!blink) {
+        rect(ctx, 10, 11, 2, 2, '#f5d77f');
+        rect(ctx, 16, 11, 2, 2, '#f5d77f');
+      } else {
+        rect(ctx, 10, 12, 2, 1, '#8c743a');
+        rect(ctx, 16, 12, 2, 1, '#8c743a');
+      }
+
+      // Neck
+      rect(ctx, 11, 19, 6, 2, '#141029');
+
+      // Torso
+      rect(ctx, 5, 21, 18, 11, '#0a0714');
+      rect(ctx, 6, 22, 16, 9, '#2e5d59');
+      rect(ctx, 6, 22, 16, 2, '#549c8e');
+      rect(ctx, 6, 29, 16, 2, '#1c3b3a');
+
+      // Arms
+      rect(ctx, 2, 22, 3, 8, '#0a0714');
+      rect(ctx, 3, 23, 2, 6, '#48877d');
+      rect(ctx, 23, 22, 3, 8, '#0a0714');
+      rect(ctx, 23, 23, 2, 6, '#48877d');
+
+      // Cozy animated chest equalizer
+      rect(ctx, 9, 24, 10, 5, '#0c091a');
+      const heights = [
+        [2, 3, 1, 2],
+        [3, 2, 3, 1],
+        [1, 3, 2, 3],
+        [2, 1, 3, 2]
+      ][chestPhase];
+      const barCols = ['#6ff890', '#ecb76b', '#6ff890', '#5ce1e6'];
+      for (let i = 0; i < 4; i++) {
+        const bh = heights[i];
+        rect(ctx, 10 + i * 2, 28 - bh, 1, bh, barCols[i]);
+      }
+
+      // Sturdy robot feet on shelf
+      rect(ctx, 7, 32, 5, 6, '#0a0714');
+      rect(ctx, 8, 33, 3, 4, '#39466e');
+      rect(ctx, 6, 36, 6, 2, '#222a45');
+
+      rect(ctx, 16, 32, 5, 6, '#0a0714');
+      rect(ctx, 17, 33, 3, 4, '#39466e');
+      rect(ctx, 16, 36, 6, 2, '#222a45');
+    }
+
+    // 3) Shelf 4: Cozy Nebula Star-Jar / Bio-Lamp (26x34 art px)
+    const shelf4LampCanvas = makePixelCanvas('shelf4-lamp');
+    function drawShelf4Lamp(tick) {
+      const { ctx, w, h } = shelf4LampCanvas;
+      ctx.clearRect(0, 0, w, h);
+
+      // Metal cap & top ring
+      rect(ctx, 7, 4, 12, 4, '#0b0817');
+      rect(ctx, 8, 5, 10, 2, '#5c4987');
+      rect(ctx, 9, 5, 8, 1, '#8c74c4');
+      rect(ctx, 11, 2, 4, 2, '#3c2d61');
+
+      // Glass jar body
+      rect(ctx, 4, 8, 18, 21, '#0b0817');
+      rect(ctx, 5, 9, 16, 19, '#161333');
+      // Subtle glowing nebula core gradient inside
+      rect(ctx, 6, 14, 14, 13, '#221c4a');
+      rect(ctx, 7, 17, 12, 9, '#2b2b59');
+      rect(ctx, 8, 21, 10, 5, '#264f47');
+
+      // Glass edge highlight
+      rect(ctx, 6, 10, 1, 16, '#655c99');
+      rect(ctx, 7, 10, 1, 5, '#a198db');
+
+      // Cozy drifting bioluminescent star motes
+      const motes = [
+        { x: 9,  speed: 1, offset: 0,  col: '#6ff890' },
+        { x: 13, speed: 1, offset: 7,  col: '#ecb76b' },
+        { x: 16, speed: 1, offset: 13, col: '#9cffb9' },
+        { x: 11, speed: 1, offset: 4,  col: '#ffd894' },
+      ];
+      motes.forEach(m => {
+        const cycle = Math.floor(tick / 3 + m.offset) % 16;
+        const my = 26 - cycle;
+        const mx = m.x + ((cycle % 6 < 3) ? 0 : 1);
+        if (my >= 10 && my <= 26) {
+          px(ctx, mx, my, m.col);
+        }
+      });
+
+      // Soft core pulse at bottom of jar
+      const pulse = (tick % 16 < 8);
+      rect(ctx, 10, 24, 6, 2, pulse ? '#6ff890' : '#45b867');
+      rect(ctx, 11, 25, 4, 1, '#d1ffe0');
+
+      // Heavy metal base on shelf
+      rect(ctx, 3, 29, 20, 5, '#0b0817');
+      rect(ctx, 4, 30, 18, 3, '#3c2d61');
+      rect(ctx, 4, 30, 18, 1, '#634b94');
+      px(ctx, 12, 31, '#ecb76b');
+    }
+
+    // =========================================================================
+    // 4. HANGING VINE PLANT (Rich multi-leaf pixel art clusters!)
+    // =========================================================================
+    function buildHangingPlant() {
+      const { ctx } = makePixelCanvas('hanging-plant');
+      function drawLeaf(lx, ly, flip = false) {
+        const dir = flip ? -1 : 1;
+        const pts = [
+          [0,0,'#0c2614'], [1,0,'#0c2614'],
+          [-1,1,'#0c2614'], [0,1,'#7ee64e'], [1,1,'#53bf37'], [2,1,'#0c2614'],
+          [-1,2,'#0c2614'], [0,2,'#53bf37'], [1,2,'#2c822b'], [2,2,'#19521e'], [3,2,'#0c2614'],
+          [0,3,'#0c2614'], [1,3,'#2c822b'], [2,3,'#19521e'], [3,3,'#0c2614'],
+          [1,4,'#0c2614'], [2,4,'#0c2614']
+        ];
+        pts.forEach(([dx, dy, c]) => px(ctx, lx + dx * dir, ly + dy, c));
+      }
+
+      const canopy = [
+        [24,2],[30,2],[18,5],[26,6],[34,5],[38,8],[14,9],[22,10],[29,11],[36,12],
+        [10,14],[17,15],[25,16],[33,17],[40,16],[8,20],[15,21],[22,22],[30,23],[38,22],[44,21],
+        [11,26],[19,27],[28,28],[36,28],[43,27],[14,32],[23,33],[33,34],[42,33]
+      ];
+      canopy.forEach(([x, y], i) => drawLeaf(x, y, i % 2 === 1));
+
+      drawPixelLine(ctx, 17, 34, 15, 76, '#123d1b');
+      [[15,38,false],[17,45,true],[14,52,false],[16,60,true],[14,68,false],[15,75,true]].forEach(([x,y,f]) => drawLeaf(x,y,f));
+
+      drawPixelLine(ctx, 27, 36, 29, 108, '#123d1b');
+      [[26,40,true],[29,48,false],[27,56,true],[30,65,false],[28,74,true],[30,83,false],[27,92,true],[29,101,false],[28,110,true]].forEach(([x,y,f]) => drawLeaf(x,y,f));
+
+      drawPixelLine(ctx, 37, 34, 39, 122, '#123d1b');
+      [[36,39,false],[39,47,true],[37,56,false],[40,66,true],[38,76,false],[40,86,true],[38,96,false],[40,106,true],[38,116,false]].forEach(([x,y,f]) => drawLeaf(x,y,f));
+
+      drawPixelLine(ctx, 46, 30, 48, 82, '#123d1b');
+      [[45,35,true],[48,43,false],[46,52,true],[49,61,false],[47,70,true],[48,79,false]].forEach(([x,y,f]) => drawLeaf(x,y,f));
+    }
+
+    // =========================================================================
+    // 6. PENCIL CUP, RIGHT PANEL + STICKY NOTES, DESK SURFACE
+    // =========================================================================
+    function buildPencilCup() {
+      const { ctx } = makePixelCanvas('pencil-cup');
+      drawPixelLine(ctx, 12, 18, 6, 3, '#635394');
+      drawPixelLine(ctx, 16, 18, 13, 1, '#8574bd');
+      drawPixelLine(ctx, 21, 18, 22, 2, '#a896e0');
+      drawPixelLine(ctx, 26, 18, 30, 4, '#50427a');
+      drawPixelLine(ctx, 31, 18, 36, 7, '#7564ab');
+      px(ctx, 13, 1, '#f0c475');
+      px(ctx, 22, 2, '#6ff890');
+
+      rect(ctx, 8, 16, 28, 16, '#090612');
+      rect(ctx, 9, 17, 26, 14, '#1b1533');
+      rect(ctx, 9, 17, 26, 2, '#473975');
+      rect(ctx, 11, 20, 4, 10, '#2c234f');
+
+      rect(ctx, 1, 29, 42, 11, '#090612');
+      rect(ctx, 2, 30, 40, 9, '#bd9166');
+      rect(ctx, 2, 30, 40, 2, '#f5cf9d');
+      rect(ctx, 2, 37, 40, 2, '#825c42');
+      rect(ctx, 19, 30, 6, 9, '#573d33');
+      rect(ctx, 20, 32, 4, 3, '#171124');
+    }
+
+    function buildRightPanelNotes() {
+      const { ctx } = makePixelCanvas('right-panel-notes');
+      rect(ctx, 1, 0, 20, 43, '#0b0817');
+      rect(ctx, 2, 1, 18, 41, '#3b2e63');
+      rect(ctx, 3, 2, 16, 39, '#120e24');
+      rect(ctx, 5, 5, 12, 9, '#201a3d');
+      rect(ctx, 7, 7, 3, 3, '#e3d4ff');
+      rect(ctx, 13, 8, 2, 2, '#6ff890');
+      rect(ctx, 5, 18, 5, 6, '#2b2352');
+      rect(ctx, 12, 18, 5, 6, '#2b2352');
+      rect(ctx, 5, 28, 12, 9, '#080612');
+
+      const notes = [
+        [4, 48, 14, 18, '#c99f72', '#705138'],
+        [2, 70, 12, 16, '#cc6a45', '#6e2e1d'],
+        [4, 90, 12, 16, '#795f9e', '#3b2a54'],
+      ];
+      notes.forEach(([nx, ny, nw, nh, bg, ink]) => {
+        rect(ctx, nx, ny, nw, nh, '#110d21');
+        rect(ctx, nx + 1, ny + 1, nw - 2, nh - 2, bg);
+        rect(ctx, nx + Math.floor(nw / 2) - 1, ny - 1, 2, 3, '#ebe3fa');
+        rect(ctx, nx + 3, ny + 5, nw - 6, 1, ink);
+        rect(ctx, nx + 3, ny + 8, nw - 8, 1, ink);
+        rect(ctx, nx + 3, ny + 11, nw - 7, 1, ink);
+      });
+    }
+
+    let coreDeskCanvas = null;
+    let mugX = 1106; // CSS px inside #core-room
+
+    function renderPixelDesk(target, mode = 'plain') {
+      const { ctx, w, h } = target;
+      rect(ctx, 0, 0, w, 11, '#392c61');
+      rect(ctx, 0, 0, w, 2, '#5c478f');
+
+      if (mode === 'core') {
+        const mugCenterArtX = Math.round((mugX + 42) / PX);
+        for (let x = 0; x < w; x++) {
+          const dShelf = Math.abs(x - 120);
+          if (dShelf < 80) {
+            const c = dShelf < 30 ? '#bd7655' : (dShelf < 55 ? '#875454' : '#573d5e');
+            rect(ctx, x, 2, 1, 8, c);
+            if (dShelf < 45 && x % 2 === 0) px(ctx, x, 1, '#e6a06c');
+          }
+          // Subtle warm ceramic shadow/glow beneath the slidable tea cup
+          const dMug = Math.abs(x - mugCenterArtX);
+          if (dMug < 42) {
+            const c = dMug < 16 ? '#6b4752' : '#4a355c';
+            rect(ctx, x, 2, 1, 7, c);
+          }
+        }
+      } else if (mode === 'left') {
+        for (let x = 570; x < w; x++) {
+          const dLap = Math.abs(x - 620);
+          if (dLap < 60) {
+            rect(ctx, x, 2, 1, 8, dLap < 28 ? '#688068' : '#4a4769');
+          }
+        }
+      }
+
+      rect(ctx, 0, 11, w, 2, '#0c081a');
+      rect(ctx, 0, 13, w, h - 13, '#16122e');
+      rect(ctx, 0, 13, w, 2, '#2b2254');
+
+      for (let sx = 120; sx < w; sx += 260) {
+        rect(ctx, sx, 13, 2, h - 13, '#0a0717');
+        rect(ctx, sx + 2, 13, 1, h - 13, '#261e4a');
+      }
+      rect(ctx, 0, 22, w, 2, '#0c091c');
+    }
+
+    function buildPixelDesk(id, mode = 'plain') {
+      const target = makePixelCanvas(id);
+      renderPixelDesk(target, mode);
+      return target;
+    }
+
+    // =========================================================================
+    // 7. STANDARD COZY TEA CUP WITH ANIMATED STEAM (No Alien!)
+    // =========================================================================
+    const CUP_PAL = {
+      '.': null,
+      'k': '#110c1c', // dark crisp outline
+      'c': '#f5e8d8', // cream ceramic highlight
+      'w': '#e3ceb8', // warm ceramic body
+      'm': '#bfa086', // mid-tone ceramic shadow
+      's': '#8c6b57', // deep ceramic shadow
+      'r': '#fff4e6', // bright rim highlight
+      't': '#5c2c1d', // warm brewed tea surface
+      'd': '#381910', // deeper tea shade
+      'b': '#d97a4a', // cozy terracotta band accent
+      'g': '#a85332', // terracotta band shadow
+      'p': '#31264f', // subtle saucer / coaster slate
+      'l': '#4d3d78', // saucer highlight
+    };
+
+    // 48x34 art-pixel standard tea cup sprite (placed at bottom of 48x64 canvas)
+    const CUP_ROWS = [
+      "................................................",
+      "......rrrrrrrrrrrrrrrrrrrrrrrrrr................",
+      ".....rcddddddddddddddddddddddddcr...............",
+      "....kcttttttttttttttttttttttttttck..............",
+      "....kcddddttttttttttttttttttddddck..............",
+      "....kccrrrrrrrrrrrrrrrrrrrrrrrrcck..............",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwwwmk....kkkkkk....",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwwmmk..kkwwwwwwkk..",
+      "....kcbbbbbbbbbbbbbbbbbbbbbbbbbbgk.kwwwwkkkkwwk.",
+      "....kcgggggggggggggggggggggggggggk.kwwwk....kwk.",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwwmmk.kwwwk....kwk.",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwwmmk.kwwwk....kwk.",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwmmmk.kwwwk....kwk.",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwwmmmk.kmmmk....kmk.",
+      "....kcwwwwwwwwwwwwwwwwwwwwwwwmmmmk.kmmmk...kmmk.",
+      "....kccwwwwwwwwwwwwwwwwwwwwwwmmmmk.kmmmmkkkkmmk.",
+      "....kccwwwwwwwwwwwwwwwwwwwwwmmmmmk.ksssssssssk..",
+      ".....kcwwwwwwwwwwwwwwwwwwwwwmmmmk...kkkkkkkkk...",
+      ".....kcwwwwwwwwwwwwwwwwwwwwmmmmmk...............",
+      ".....kmmwwwwwwwwwwwwwwwwwwwmmmmmk...............",
+      "......kmmwwwwwwwwwwwwwwwwwmmmmmk................",
+      "......kmmmwwwwwwwwwwwwwwwmmmmmmk................",
+      ".......kmmmmwwwwwwwwwwwwmmmmmmk.................",
+      "........kmmmmmmmmmmmmmmmmmmmmk..................",
+      "........kssssssssssssssssssssk..................",
+      "......kkppppppppppppppppppppppkk................",
+      ".....kllllllllllllllllllllllllllk...............",
+      ".....kppppppppppppppppppppppppppk...............",
+      "......kkkkkkkkkkkkkkkkkkkkkkkkkk................",
+    ];
+
+    const mugCanvas = makePixelCanvas('pixel-mug');
+    function drawTeaCupAndSteam(tick) {
+      const { ctx, w, h } = mugCanvas;
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Draw animated curling pixel-art steam wisps (y = 2 .. 32)
+      const wisps = [
+        { baseX: 13, phase: 0, speed: 0.25 },
+        { baseX: 20, phase: 9, speed: 0.22 },
+        { baseX: 26, phase: 5, speed: 0.28 },
+      ];
+
+      wisps.forEach((wisp, idx) => {
+        for (let step = 0; step < 19; step++) {
+          const rise = (tick * wisp.speed + wisp.phase + step) % 24;
+          const sy = Math.round(31 - rise);
+          if (sy < 4 || sy > 31) continue;
+
+          // Gentle sine curl as steam rises
+          const sway = Math.round(Math.sin((rise + tick * 0.18 + idx * 2) * 0.42) * (rise > 10 ? 1.5 : 0.8));
+          const sx = wisp.baseX + sway;
+
+          // Fade color smoothly by height
+          let col = '#f0e9ff';
+          if (rise > 18) col = '#4a3d70';
+          else if (rise > 13) col = '#7b6da3';
+          else if (rise > 7) col = '#b8add9';
+
+          px(ctx, sx, sy, col);
+          if (rise > 4 && rise < 15 && (step % 3 === 0)) {
+            px(ctx, sx + 1, sy, rise > 11 ? '#685b8f' : '#9c90bf');
+          }
+        }
+      });
+
+      // 2. Draw standard ceramic tea cup sprite at yOffset = 33
+      const yOff = 33;
+      for (let y = 0; y < CUP_ROWS.length; y++) {
+        const row = CUP_ROWS[y];
+        for (let x = 0; x < row.length; x++) {
+          const col = CUP_PAL[row[x]];
+          if (col) px(ctx, x, y + yOff, col);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. HIGH-CRAFT PIXEL SPRITE MATRICES (Mecha Figure + Potted Plant)
+    // =========================================================================
+    const MECHA_PAL = {
+      '.': null, 'k': '#090612', 'w': '#f5ebf2', 'l': '#d4c3d9', 'm': '#9c8aad',
+      's': '#5c4e70', 'd': '#302742', 'r': '#d93243', 'q': '#821c2c',
+      'b': '#2b5699', 'c': '#1b3566', 'y': '#f7ca5e', 'o': '#b57b33',
+    };
+    const leftHalfMecha = [
+      "...............", "......q........", ".....qrq.....kk", ".....qrk....kww",
+      "......qrk..kwwl", ".......qrk.kyyr", "........qrkwwrr", ".........kkwllr",
+      ".........kwwkdd", ".........kmllmm", ".......kkssskkd", "....kkkwwwwwkbb",
+      "...kwwwwllwwkby", "...kllmmllmkbcc", "..kllkddklmkccr", "..kwwkddkmssbyy",
+      "..kwwk..kmsssoo", "..kmmk..kwwllss", "..kssk..kllmmdd", "..kddk..ksswkww",
+      "..kmmk..kddksss", "..kwwk..k..kwwk", "..kmmk.....kllk", "..kssk.....kmmk",
+      "...kk......kssk", "..........kwwwk", "..........klllk", "..........kmmmk",
+      "..........ksssk", "..........kdddk", ".........kwwwwk", ".........kllllk",
+      "........kmmmmmk", ".......kwwwllmk", ".......kssssssk", ".......kkkkkkkk",
+    ];
+    const MECHA_ROWS = leftHalfMecha.map(r => r + r.split('').reverse().join(''));
+
+    const PLANT_PAL = {
+      '.': null, 'k': '#0a0714', 'h': '#84eb52', 'l': '#58c73c', 'g': '#318a2e',
+      'd': '#195420', 'x': '#0c2b15', 'w': '#f0e6f5', 'p': '#c9bbd6', 's': '#8c7ca1', 't': '#5c4d73',
+    };
+    const PLANT_ROWS = [
+      "................hh................", "...............hllh...............",
+      "........hh.....lggl.....hh........", ".......hllh....lggl....hllh.......",
+      "......hllllh...gddg...hllllh......", ".......lgggl..hllllh..lgggl.......",
+      "........gddg..lggggl..gddg........", "....hh...xdglhllllllhlgdx...hh....",
+      "...hlllh..xggllggggllggx..hlllh...", "..hlllllh..lggddddddggl..hlllllh..",
+      "...lggggglhllgddddddgllhlgggggl...", "....gdddddllgggggggggglldddddg....",
+      ".....xddddgggddddddddgggddddx.....", ".......xxddggggggggggggddxx.......",
+      "..........xdddggggggdddx..........", ".............xddddddx.............",
+      "............kkkkkkkkkk............", "...........kwwwwwwwwwwk...........",
+      "...........kwwwpppppppk...........", "...........kwwwpppppppk...........",
+      "...........kwwwpppppppk...........", "...........kwwwpppppssk...........",
+      "...........kwwwpppppssk...........", "...........kwwwppppsssk...........",
+      "...........kwwpppppsssk...........", "...........kwwppppssssk...........",
+      "...........kwwpppsssttk...........", "...........kssssssssstk...........",
+      "...........kkkkkkkkkkkk...........",
+    ];
+
+    // =========================================================================
+    // RENDER STATIC & INITIALIZE ANIMATIONS
+    // =========================================================================
+    buildSciFiWall('left-wing-wall', false);
+    buildSciFiWall('core-wall', true);
+    buildSciFiWall('right-wing-wall', false);
+
+    buildWindowSpace('window-space-left');
+    buildWindowSpace('window-space-right');
+    drawWindowStars(0.8);
+    buildOctagonalWindowFrame('window-frame-left', true);
+    buildOctagonalWindowFrame('window-frame-right', false);
+    buildBulkheadPanels('bulkhead-left', true);
+    buildBulkheadPanels('bulkhead-right', false);
+
+    buildShelfUnit('shelf-unit');
+    drawSprite('mecha-figure', MECHA_ROWS, MECHA_PAL);
+    buildShelf2Books();
+    drawSprite('shelf3-plant', PLANT_ROWS, PLANT_PAL);
+    buildShelf3Books();
+    buildShelf4Books();
+
+    buildHangingPlant();
+    buildPencilCup();
+    buildRightPanelNotes();
+
+    buildPixelDesk('left-wing-desk', 'plain');
+    coreDeskCanvas = buildPixelDesk('core-desk', 'core');
+    buildPixelDesk('right-wing-desk', 'plain');
+
+    // Cozy 10fps pixel animation loop for shelf items, projector LEDs & tea steam
+    let animTick = 0;
+    function runCozyAnimations() {
+      if (window.PREVIEW_PAUSED || document.hidden) return;
+      animTick = (animTick + 1) % 10000;
+      projLedTick = animTick;
+      drawShelf1Drone(animTick);
+      drawShelf2Bot(animTick);
+      drawShelf4Lamp(animTick);
+      drawTeaCupAndSteam(animTick);
+      if (projectorOpen && projAnim >= 0.99) {
+        renderProjectorFrame();
+      }
+    }
+    runCozyAnimations();
+    setInterval(runCozyAnimations, 110);
+
+    // =========================================================================
+    // SLIDABLE TEA CUP POSITIONING (driven by the mockup editor)
+    // =========================================================================
+    const mugEl = document.getElementById('pixel-mug');
+
+    function setMugX(newX) {
+      const clamped = Math.max(20, Math.min(1180, Math.round(newX / PX) * PX));
+      mugX = clamped;
+      mugEl.style.left = `${mugX}px`;
+      if (coreDeskCanvas) renderPixelDesk(coreDeskCanvas, 'core');
+      return mugX;
+    }
+    window.setMugX = setMugX;
+  </script>
+  <script id="mockup-runtime">
+    /* =====================================================================
+       SHARED CAMERA / POSE RUNTIME
+       Used by the editor and baked into the exported mockup.
+       ===================================================================== */
+    (function () {
+      'use strict';
+
+      const WORLD_W = 3840;
+      const WORLD_H = 720;
+      const CORE_X = 1280;
+      const ASPECT = 16 / 9;
+      const AVATAR_VIEW_W = 113;
+      const AVATAR_VIEW_H = 86;
+      /* Actual painted bounds inside the SVG viewBox (x 22..135, y 6..92).
+         `avatar.height` is the painted character height, not the padded
+         SVG box height. This keeps the sidebar readout and scale handle
+         honest while still giving the vector art a little padding. */
+      const AVATAR_ART = {
+        left: 9.5,
+        top: 5.5,
+        width: 95,
+        height: 80.5,
+        units: AVATAR_VIEW_H
+      };
+      const ZOOM_MIN = 1;
+      const ZOOM_MAX = 4.5;
+      const CUP_MIN = 1348;   /* world-space cup center */
+      const CUP_MAX = 2508;
+      const CUP_OFFSET = 48;  /* mug element center inside the core room */
+      const DESK_Y = 644;
+
+      const DEFAULTS = {
+        version: 2,
+        camera: { zoom: 1.15, cx: 1960, cy: 406.96 },
+        avatar: { x: 2000, bottom: 644, height: 430, layer: 'front' },
+        cupX: CORE_X + 1106 + CUP_OFFSET
+      };
+
+      const state = clone(DEFAULTS);
+
+      let viewport = null;
+      let shell = null;
+      let scaler = null;
+      let avatarEl = null;
+      let mugEl = null;
+      let avatarSvg = null;
+      let resizeObserver = null;
+
+      function clone(value) {
+        return JSON.parse(JSON.stringify(value));
+      }
+
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+
+      function round(value, places) {
+        const m = Math.pow(10, places == null ? 2 : places);
+        return Math.round(value * m) / m;
+      }
+
+      function emit(kind) {
+        window.dispatchEvent(new CustomEvent('mockup:change', {
+          detail: { kind: kind, state: getConfig() }
+        }));
+      }
+
+      function getView() {
+        const viewH = WORLD_H / state.camera.zoom;
+        return {
+          zoom: state.camera.zoom,
+          viewH: viewH,
+          viewW: viewH * ASPECT
+        };
+      }
+
+      function clampCamera() {
+        const view = getView();
+        state.camera.cx = clamp(state.camera.cx, view.viewW / 2, WORLD_W - view.viewW / 2);
+        state.camera.cy = clamp(state.camera.cy, view.viewH / 2, WORLD_H - view.viewH / 2);
+      }
+
+      function getScale() {
+        if (!viewport) return 1;
+        let h = viewport.clientHeight;
+        if (!h) return 1;
+        return h / getView().viewH;
+      }
+
+      function applyCamera() {
+        if (!viewport || !scaler) return;
+        const vw = viewport.clientWidth;
+        const vh = viewport.clientHeight;
+        if (!vw || !vh) return;
+
+        const view = getView();
+        const scale = vh / view.viewH;
+        const tx = vw / 2 - state.camera.cx * scale;
+        const ty = vh / 2 - state.camera.cy * scale;
+        scaler.style.transform =
+          'translate(' + tx.toFixed(3) + 'px, ' + ty.toFixed(3) + 'px) scale(' + scale.toFixed(5) + ')';
+        emit('camera');
+      }
+
+      function sizeViewport() {
+        if (!shell || !viewport) return;
+        const availW = shell.clientWidth;
+        const availH = shell.clientHeight;
+        if (availW < 8 || availH < 8) return;
+
+        let w = availW;
+        let h = w / ASPECT;
+        if (h > availH) {
+          h = availH;
+          w = h * ASPECT;
+        }
+
+        const width = Math.max(1, Math.floor(w));
+        const height = Math.max(1, Math.floor(h));
+        viewport.style.width = width + 'px';
+        viewport.style.height = height + 'px';
+        applyCamera();
+        emit('viewport');
+      }
+
+      function setCamera(partial) {
+        if (!partial) return state.camera;
+        if (partial.zoom != null) {
+          state.camera.zoom = clamp(round(Number(partial.zoom), 3), ZOOM_MIN, ZOOM_MAX);
+        }
+        if (partial.cx != null) state.camera.cx = Number(partial.cx);
+        if (partial.cy != null) state.camera.cy = Number(partial.cy);
+        clampCamera();
+        applyCamera();
+        return state.camera;
+      }
+
+      function applyAvatar() {
+        if (!avatarEl) return;
+        const avatar = state.avatar;
+        const unit = avatar.height / AVATAR_ART.height;
+        const artWidth = AVATAR_ART.width * unit;
+        const elementWidth = AVATAR_VIEW_W * unit;
+        const elementHeight = AVATAR_VIEW_H * unit;
+        const artLeft = avatar.x - artWidth / 2;
+        const elementLeft = artLeft - AVATAR_ART.left * unit - CORE_X;
+        const elementTop = avatar.bottom - elementHeight;
+        const behind = avatar.layer !== 'front';
+
+        avatarEl.style.left = elementLeft.toFixed(2) + 'px';
+        avatarEl.style.top = elementTop.toFixed(2) + 'px';
+        avatarEl.style.width = elementWidth.toFixed(2) + 'px';
+        avatarEl.style.height = elementHeight.toFixed(2) + 'px';
+        avatarEl.style.zIndex = behind ? '15' : '60';
+
+        /* Behind the desk: draw above the back-wall shelf, but clip the
+           bottom at the desk surface so the desk still reads as foreground. */
+        const hiddenBelowDesk = Math.max(0, avatar.bottom - DESK_Y);
+        avatarEl.style.clipPath = behind && hiddenBelowDesk > 0
+          ? 'inset(0 0 ' + hiddenBelowDesk + 'px 0)'
+          : 'none';
+      }
+
+      function setAvatar(partial) {
+        if (!partial) return state.avatar;
+        if (partial.height != null) {
+          state.avatar.height = Math.round(clamp(Number(partial.height), 120, 900));
+        }
+        if (partial.x != null) {
+          state.avatar.x = Math.round(clamp(Number(partial.x), 0, WORLD_W));
+        }
+        if (partial.bottom != null) {
+          state.avatar.bottom = Math.round(clamp(Number(partial.bottom), 100, 760));
+        }
+        if (partial.layer != null) {
+          state.avatar.layer = partial.layer === 'front' ? 'front' : 'behind';
+        }
+        applyAvatar();
+        emit('avatar');
+        return state.avatar;
+      }
+
+      function setCupX(value, silent) {
+        const world = clamp(Math.round(Number(value) / 2) * 2, CUP_MIN, CUP_MAX);
+        const local = world - CORE_X - CUP_OFFSET;
+        let applied = world;
+        if (typeof window.setMugX === 'function') {
+          const result = window.setMugX(local);
+          if (typeof result === 'number' && isFinite(result)) {
+            applied = CORE_X + result + CUP_OFFSET;
+          }
+        }
+        state.cupX = applied;
+        if (!silent) emit('cup');
+        return applied;
+      }
+
+      function getConfig() {
+        return {
+          version: 2,
+          camera: {
+            zoom: round(state.camera.zoom, 3),
+            cx: round(state.camera.cx, 1),
+            cy: round(state.camera.cy, 1)
+          },
+          avatar: {
+            x: Math.round(state.avatar.x),
+            bottom: Math.round(state.avatar.bottom),
+            height: Math.round(state.avatar.height),
+            layer: state.avatar.layer
+          },
+          cupX: Math.round(state.cupX)
+        };
+      }
+
+      function applyConfig(config) {
+        if (!config) return getConfig();
+        if (config.camera) {
+          if (config.camera.zoom != null) {
+            state.camera.zoom = clamp(round(Number(config.camera.zoom), 3), ZOOM_MIN, ZOOM_MAX);
+          }
+          if (config.camera.cx != null) state.camera.cx = Number(config.camera.cx);
+          if (config.camera.cy != null) state.camera.cy = Number(config.camera.cy);
+        }
+        if (config.avatar) {
+          if (config.avatar.height != null) {
+            state.avatar.height = Math.round(clamp(Number(config.avatar.height), 120, 900));
+          }
+          if (config.avatar.x != null) {
+            state.avatar.x = Math.round(clamp(Number(config.avatar.x), 0, WORLD_W));
+          }
+          if (config.avatar.bottom != null) {
+            state.avatar.bottom = Math.round(clamp(Number(config.avatar.bottom), 100, 760));
+          }
+          if (config.avatar.layer != null) {
+            state.avatar.layer = config.avatar.layer === 'front' ? 'front' : 'behind';
+          }
+        }
+        clampCamera();
+        applyAvatar();
+        if (config.cupX != null) {
+          const rawCup = Number(config.cupX);
+          /* Tolerate old core-local cup configs (20..1180) as well as
+             the current world-space cup center (1348..2508). */
+          setCupX(rawCup < CUP_MIN ? CORE_X + rawCup + CUP_OFFSET : rawCup, true);
+        }
+        applyCamera();
+        return getConfig();
+      }
+
+      function worldToScreen(worldX, worldY) {
+        if (!viewport) return { x: 0, y: 0 };
+        const scale = getScale();
+        return {
+          x: viewport.clientWidth / 2 + (worldX - state.camera.cx) * scale,
+          y: viewport.clientHeight / 2 + (worldY - state.camera.cy) * scale
+        };
+      }
+
+      function screenToWorld(screenX, screenY) {
+        if (!viewport) return { x: 0, y: 0 };
+        const scale = getScale();
+        return {
+          x: state.camera.cx + (screenX - viewport.clientWidth / 2) / scale,
+          y: state.camera.cy + (screenY - viewport.clientHeight / 2) / scale
+        };
+      }
+
+      function getAvatarScreenBox(artOnly) {
+        const scale = getScale();
+        const avatar = state.avatar;
+        const unit = avatar.height / AVATAR_ART.height;
+        const artWidth = AVATAR_ART.width * unit;
+        const artLeft = avatar.x - artWidth / 2;
+        const artTop = avatar.bottom - avatar.height;
+
+        let leftWorld = artLeft;
+        let topWorld = artTop;
+        let widthWorld = artWidth;
+        let heightWorld = avatar.height;
+
+        if (!artOnly) {
+          leftWorld -= AVATAR_ART.left * unit;
+          topWorld -= AVATAR_ART.top * unit;
+          widthWorld = AVATAR_VIEW_W * unit;
+          heightWorld = AVATAR_VIEW_H * unit;
+        }
+
+        const screen = worldToScreen(leftWorld, topWorld);
+        return {
+          left: screen.x,
+          top: screen.y,
+          width: widthWorld * scale,
+          height: heightWorld * scale
+        };
+      }
+
+      function startBlink() {
+        if (!avatarSvg) return;
+        let reduceMotion = false;
+        try {
+          reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        } catch (error) {
+          reduceMotion = false;
+        }
+        if (reduceMotion) return;
+
+        function blink() {
+          avatarSvg.dataset.blink = 'half';
+          window.setTimeout(function () {
+            avatarSvg.dataset.blink = 'closed';
+          }, 70);
+          window.setTimeout(function () {
+            avatarSvg.dataset.blink = 'open';
+          }, 190);
+          window.setTimeout(blink, 3400 + Math.random() * 2800);
+        }
+        window.setTimeout(blink, 2400);
+      }
+
+      function init() {
+        viewport = document.getElementById('viewport');
+        shell = document.getElementById('camera-shell');
+        scaler = document.getElementById('stage-scaler');
+        avatarEl = document.getElementById('avatar-layer');
+        mugEl = document.getElementById('pixel-mug');
+        avatarSvg = avatarEl ? avatarEl.querySelector('svg') : null;
+
+        if (!viewport || !shell || !scaler) return;
+
+        scaler.style.width = WORLD_W + 'px';
+        scaler.style.height = WORLD_H + 'px';
+
+        if (window.MOCKUP_CONFIG) {
+          document.body.classList.add('exported');
+          applyConfig(window.MOCKUP_CONFIG);
+        } else {
+          applyAvatar();
+        }
+
+        sizeViewport();
+        applyAvatar();
+
+        window.addEventListener('resize', sizeViewport);
+        if (typeof ResizeObserver === 'function') {
+          resizeObserver = new ResizeObserver(function () {
+            sizeViewport();
+          });
+          resizeObserver.observe(shell);
+        }
+        window.requestAnimationFrame(sizeViewport);
+
+        startBlink();
+      }
+
+      window.Mockup = {
+        WORLD_W: WORLD_W,
+        WORLD_H: WORLD_H,
+        CORE_X: CORE_X,
+        DESK_Y: DESK_Y,
+        ASPECT: ASPECT,
+        AVATAR_ART: AVATAR_ART,
+        ZOOM_MIN: ZOOM_MIN,
+        ZOOM_MAX: ZOOM_MAX,
+        CUP_MIN: CUP_MIN,
+        CUP_MAX: CUP_MAX,
+        DEFAULTS: clone(DEFAULTS),
+        state: state,
+        clamp: clamp,
+        getView: getView,
+        getScale: getScale,
+        getConfig: getConfig,
+        applyConfig: applyConfig,
+        setCamera: setCamera,
+        setAvatar: setAvatar,
+        setCupX: setCupX,
+        applyCamera: applyCamera,
+        applyAvatar: applyAvatar,
+        sizeViewport: sizeViewport,
+        worldToScreen: worldToScreen,
+        screenToWorld: screenToWorld,
+        getAvatarScreenBox: getAvatarScreenBox
+      };
+
+      init();
+    }());
+  </script>
+
+  <!-- =====================================================================
+       Master narration track. Mouth states are driven by the Web Audio
+       analyser, gated by the whisper word alignment (js/data/lipsync.js).
+       The director below owns transport, scene loading and the camera.
+       ===================================================================== -->
+  <audio id="master-audio" src="audio/mix.m4a?v=9" preload="auto" hidden></audio>
+
+
+  
+
+
+
+
+  <!-- ===================== VTuber preview UI (not part of a render) ===================== -->
+  <div id="preview-badge"><span class="dot"></span> LOCAL PREVIEW <span class="muted">· VTUBER EXPLAINER</span></div>
+
+  <div id="start-screen">
+    <div class="kicker">A VTuber explainer · local preview</div>
+    <h1>Stop Swinging a Wrench<br><span>in the Dark</span></h1>
+    <div class="sub">11 minutes · 42 projected scenes · one very patient alien</div>
+    <button id="play-btn" aria-label="Play preview">▶</button>
+    <div class="hint"><b>Space</b> play/pause &nbsp;·&nbsp; <b>← →</b> seek &nbsp;·&nbsp; <b>F</b> projector focus &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>H</b> hide UI</div>
+  </div>
+
+  <div id="end-screen">
+    <div class="end-kicker">Out of the dark</div>
+    <h2>That's the cut.</h2>
+    <button id="replay-btn">REPLAY FROM 0:00</button>
+  </div>
+
+  <div id="preview-ui">
+    <div class="row">
+      <button id="pp" aria-label="Play">▶</button>
+      <span id="time">0:00 / 11:08</span>
+      <div id="scrub" role="slider" aria-label="Timeline" tabindex="0">
+        <div id="scrub-track"></div>
+        <div id="scrub-buffer"></div>
+        <div id="scrub-fill"></div>
+        <div id="scrub-knob"></div>
+      </div>
+      <button id="mute" aria-label="Mute">MUTE</button>
+      <button id="fs" aria-label="Fullscreen">FULLSCREEN</button>
+    </div>
+    <div class="row">
+      <span id="beat-chip"><span class="id" id="beat-id">B01</span><span>·</span><span id="beat-title">HUMAN CELL</span></span>
+      <span id="beat-cue"></span>
+      <span id="lens-chip" data-lens="room"><span class="led"></span><span id="lens-text">ROOM · AVATAR</span></span>
+    </div>
+  </div>
+
+  <script src="js/data/scene_sync.js"></script>
+  <script src="js/data/lipsync.js"></script>
+  <script src="js/preview/lipsync.js"></script>
+  <script src="js/preview/director.js"></script>
+</body></html>

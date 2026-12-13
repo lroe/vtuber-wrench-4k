@@ -1,0 +1,11 @@
+# generated audio stems / daisy-chain intermediates
+preview/audio/music_bg.wav
+preview/audio/music_bed.wav
+preview/audio/sfx_stem.wav
+preview/audio/mix.wav
+preview/audio/duck*.wav
+
+# python / OS
+__pycache__/
+*.pyc
+.DS_Store
