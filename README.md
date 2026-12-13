@@ -33,9 +33,10 @@ Set `TEST_SECONDS = 10` in the render cell for a smoke test.
 `preview/audio/mix.m4a` is the master:
 
 - narration from `audio.wav`
-- the provided `Videos/backgroundmusic` track, looped, **sidechain-ducked
-  under the voice** (about 10 dB) and brought back up in pauses
+- the raw provided background track, looped at a constant **0.25** linear gain
+  (no ducking, no filters, no pitch/octave layer)
 - projector roll, camera-cut whooshes, pixel-label blips, warp and finale boom
+- master: **-17.2 LUFS / -0.8 dBTP**, no clipped samples
 
 Details and levels: `preview/audio/README.md`. Rebuild with
 `preview/audio/build_mix.sh` (the 123 MB generated music bed is git-ignored).

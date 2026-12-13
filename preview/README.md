@@ -58,20 +58,17 @@ consonants or over the music bed; the whisper timing is still the speech start.
 
 ## Sound
 
-The preview plays **`preview/audio/mix.m4a`** — narration + the provided
-`Videos/backgroundmusic` track, sidechain-ducked under the voice, + SFX.
+The preview plays **`preview/audio/mix.m4a`** — narration + the raw
+`ASSETS/SFX/.../fronbondi...` track + SFX.
 
-- **Music**: the provided track, looped to 668.76 s, **-18 LUFS pre-duck**,
-  high-pass 40 Hz / low-pass 1400 Hz. Sidechain: threshold 0.05, ratio 4:1,
-  release 350 ms, makeup 1.15. It ducks about **10 dB** under narration and
-  swells back in the pauses.
-- **SFX**: projector roll at **0.9s** (now **+4 dB**, reduced), a passing swoosh
-  into focus at **2.95s**, short fast whooshes on cuts to close, a different
-  short swoosh back to focus, a heavy whoosh for the finale avatar, tiny blips
-  on pixel labels, warp at 550.9s, finale boom. No slide ticks or shutters.
-- **Measured final mix**: **-16.9 LUFS integrated**, true peak **-1.6 dBTP**
-  (earshot). Music under speech sits around -26 LUFS; in pauses it returns to
-  about -16 LUFS.
+- **Music**: the raw provided track, looped to 668.76 s at a constant linear
+  gain of **0.25**. No ducking, no filters, no pitch/octave layer, no fades.
+- **SFX**: projector roll at **0.9s** (**+4 dB**), a passing swoosh into focus
+  at **2.95s**, short fast whooshes on cuts to close, a different short swoosh
+  back to focus, a heavy whoosh for the finale avatar, tiny blips on pixel
+  labels, warp at 550.9s, finale boom. No slide ticks or shutters.
+- **Master**: **-17.2 LUFS / -0.8 dBTP**, no clipped samples. The AAC preview
+  encode is -17.2 LUFS / -0.5 dBTP (encoder overshoot, still below 0 dBTP).
 - Cue sheet: `preview/audio/sfx_cues.csv`. Rebuild: `preview/audio/build_mix.sh`.
   Full audio notes: `preview/audio/README.md`.
 
